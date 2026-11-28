@@ -158,7 +158,9 @@ They cover CRUD, validation, status rules, paging, versioning, actuator health a
 ## Roadmap
 
 - [x] **Phase 1:** REST API, search, versioning, error handling, tests, Postman collection
-- [ ] **Phase 2:** OAuth2 Resource Server with Microsoft Entra ID. App roles `Orders.Reader` (read and search), `Orders.Writer` (create, update, change status) and `Orders.Admin` (delete, ops endpoints); 401/403 as Problem Details; real user ids in `createdBy`/`updatedBy`
+- [ ] **Phase 2: Spring Security fundamentals:** HTTP Basic, users and roles in the database (BCrypt), per-endpoint authorization with a role hierarchy, method security and an ownership rule, 401/403 as Problem Details
+- [ ] **Phase 3: Own token issuer:** an `auth-server` built on Spring Authorization Server issues JWTs for the same users; order-service becomes an OAuth2 resource server
+- [ ] **Phase 4: Microsoft Entra ID:** the resource server trusts Entra instead; users, roles and consent are managed in Entra
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)
 - [ ] OpenAPI documentation
 - [ ] Container image and CI pipeline

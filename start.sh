@@ -14,6 +14,10 @@ fi
 : "${DB_USERNAME:?DB_USERNAME not set - add it to .env.local}"
 : "${DB_PASSWORD:?DB_PASSWORD not set - add it to .env.local}"
 
+# Password for the temporary single API user "dev" (phase 2). Local development only:
+# override it in .env.local with APP_USER_PASSWORD='...'.
+export APP_USER_PASSWORD="${APP_USER_PASSWORD:-password}"
+
 # Stop a previous run of this app still holding the port (only if it is a Java process).
 PORT="${SERVER_PORT:-8080}"
 PIDS="$(lsof -ti "tcp:${PORT}" -sTCP:LISTEN 2>/dev/null || true)"

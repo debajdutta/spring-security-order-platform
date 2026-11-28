@@ -46,6 +46,22 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
+		<!--
+			Spring Security (phase 2: security fundamentals).
+			Once on the classpath, Spring Boot secures every endpoint by default:
+			  - all requests require authentication (including /actuator/health)
+			  - HTTP Basic for API clients, a generated /login form for browsers
+			  - one in-memory user "user" with a random password printed in the startup log
+			We replace these defaults step by step: our own rules live in security/SecurityConfig
+			(stateless, HTTP Basic, CSRF off, public health), and a fixed user "dev" comes from
+			application.properties; our own users with roles follow.
+			(Later phases add spring-boot-starter-security-oauth2-authorization-server / -resource-server,
+			which include this starter.)
+		-->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security</artifactId>
+		</dependency>
 
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
