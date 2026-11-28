@@ -15,9 +15,8 @@ import org.springframework.security.web.SecurityFilterChain;
  * no access check at all, and without httpBasic(...) nothing reads the credentials, so the
  * API would be completely open. Every protection below must be declared explicitly.
  *
- * Users: a single fixed user "dev" from application.properties (spring.security.user.*),
- * password from APP_USER_PASSWORD. Spring Boot creates it as an in-memory user.
- * No roles yet, so any authenticated user may call any endpoint.
+ * Users: defined in InMemoryUsersConfig (paige READER, penn WRITER, ada ADMIN, noah no role).
+ * Roles are not enforced yet, so any authenticated user may call any endpoint.
  *
  * Current rules:
  *   - Stateless: no HTTP session; the client sends credentials on every request.

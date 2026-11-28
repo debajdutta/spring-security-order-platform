@@ -53,8 +53,8 @@
 			  - HTTP Basic for API clients, a generated /login form for browsers
 			  - one in-memory user "user" with a random password printed in the startup log
 			We replace these defaults step by step: our own rules live in security/SecurityConfig
-			(stateless, HTTP Basic, CSRF off, public health), and a fixed user "dev" comes from
-			application.properties; our own users with roles follow.
+			(stateless, HTTP Basic, CSRF off, public health), and our own users with roles
+			in security/InMemoryUsersConfig.
 			(Later phases add spring-boot-starter-security-oauth2-authorization-server / -resource-server,
 			which include this starter.)
 		-->
