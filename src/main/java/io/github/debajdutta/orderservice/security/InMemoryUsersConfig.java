@@ -10,7 +10,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 
 /**
- * Who can log in, and which roles they carry. (SecurityConfig decides what they may do.)
+ * Who can log in, and which roles they carry. SecurityConfig decides what each role may do.
  *
  * UserDetailsService: Spring Security calls loadUserByUsername(...) during login to fetch the
  * user, its stored password hash and its authorities. Declaring our own bean replaces the
@@ -20,7 +20,7 @@ import org.springframework.security.provisioning.InMemoryUserDetailsManager;
  *   paige  READER   read orders
  *   penn   WRITER   create / change orders
  *   ada    ADMIN    everything, including delete
- *   noah   (none)   can log in, but will be allowed nothing once roles are enforced
+ *   noah   (none)   can log in, but every endpoint returns 403 (except public health)
  * roles("READER") is stored as the authority "ROLE_READER".
  * All share one demo password from APP_USER_PASSWORD (start.sh defaults it to "password").
  */
@@ -42,9 +42,9 @@ public class InMemoryUsersConfig {
     UserDetailsService users(PasswordEncoder encoder, @Value("${app.security.demo-password}") String demoPassword) {
         String hash = encoder.encode(demoPassword); // BCrypt adds a random salt, so each start gives a different hash
         return new InMemoryUserDetailsManager(
-                User.withUsername("paige").password(hash).roles("READER").build(),
-                User.withUsername("penn").password(hash).roles("WRITER").build(),
-                User.withUsername("ada").password(hash).roles("ADMIN").build(),
+                User.withUsername("paige").password(hash).roles(Roles.READER).build(),
+                User.withUsername("penn").password(hash).roles(Roles.WRITER).build(),
+                User.withUsername("ada").password(hash).roles(Roles.ADMIN).build(),
                 User.withUsername("noah").password(hash).roles().build());
     }
 }
