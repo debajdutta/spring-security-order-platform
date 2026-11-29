@@ -8,6 +8,8 @@ import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 
 import static io.github.debajdutta.orderservice.security.Roles.ADMIN;
@@ -22,7 +24,10 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  * no access check at all, and without httpBasic(...) nothing reads the credentials, so the
  * API would be completely open. Every protection below must be declared explicitly.
  *
- * Users and their roles: InMemoryUsersConfig (paige READER, penn WRITER, ada ADMIN, noah no role).
+ * Users and their roles come from the database: user/DatabaseUserDetailsService loads them,
+ * user/DemoUserSeeder creates paige (READER), penn (WRITER), ada (ADMIN) and noah (no role).
+ * This class only decides what each role may do, so changing where users come from
+ * (database now, tokens in later phases) does not change these rules.
  *
  * How a request is handled:
  *   - Stateless: no HTTP session; the client sends credentials on every request.
@@ -64,6 +69,17 @@ public class SecurityConfig {
                         .anyRequest().denyAll())
                 .httpBasic(Customizer.withDefaults());
         return http.build();
+    }
+
+    /**
+     * Passwords are stored as hashes, never as plain text. At login Spring hashes what the client
+     * sent and compares it with the stored hash. The delegating encoder writes BCrypt hashes prefixed
+     * with the algorithm, e.g. "{bcrypt}$2a$10$...", so stored passwords can later be migrated to a
+     * stronger algorithm without breaking old ones. Used at login and by DemoUserSeeder.
+     */
+    @Bean
+    PasswordEncoder passwordEncoder() {
+        return PasswordEncoderFactories.createDelegatingPasswordEncoder();
     }
 
     /**
