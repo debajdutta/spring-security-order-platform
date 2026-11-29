@@ -1,10 +1,27 @@
 # order-service
 
 A Spring Boot REST API for managing orders, built as a learning and portfolio project.
-It is developed in phases: **phase 1 (this version)** delivers the API with no authentication;
-**phase 2** adds OAuth2 security with Microsoft Entra ID and role-based access.
 
-**Stack:** Java 21 · Spring Boot 4.2 (Spring Framework 7) · Spring Data JPA / Hibernate · MySQL 8 · H2 (tests) · Lombok · Maven
+> **This branch is side track 6b**, an optional experiment that was **not merged**. It starts from
+> phase 2 step 6 (Spring Security with HTTP Basic, users and roles in the database, BCrypt) and migrates
+> password hashing to **Argon2id** without password resets (see [Side track 6b](#side-track-6b-argon2id)).
+> For the finished project, see the `main` branch.
+
+**Stack:** Java 21 · Spring Boot 4.2 (Spring Framework 7) · Spring Security 7 · Bouncy Castle (Argon2) · Spring Data JPA / Hibernate · MySQL 8 · H2 (tests) · Lombok · Maven
+
+## Side track 6b: Argon2id
+
+- New password hashes use **Argon2id** (OWASP minimum: 19 MiB memory, 2 iterations, parallelism 1), stored as `{argon2}$argon2id$...`.
+- Existing `{bcrypt}` hashes keep working; on each user's next successful login the password is re-hashed with Argon2id (`DatabaseUserDetailsService` implements Spring's `UserDetailsPasswordService`).
+- Requires Bouncy Castle (`bcprov-jdk18on`) and a wider `app_users.password_hash` column (255). On an existing MySQL database:
+  `ALTER TABLE app_users MODIFY password_hash VARCHAR(255) NOT NULL;`
+- Try it: log in as `paige` / `password` (HTTP Basic) and watch `app_users.password_hash` change from `{bcrypt}` to `{argon2}`.
+
+Not merged into phase 2 to keep that phase limited to Spring Security without extra dependencies.
+Security state at this point (phase 2 step 6): every endpoint needs HTTP Basic credentials; demo users
+paige (READER), penn (WRITER), ada (ADMIN), noah (no role) are created on startup; `createdBy`/`updatedBy`
+are still `anonymous` and errors for 401/403 have no JSON body (both added later in phase 2 on `main`).
+The sections below describe the API itself.
 
 ## Features
 
@@ -120,7 +137,9 @@ io.github.debajdutta.orderservice
 ├── common
 │   ├── exception/    Exceptions + GlobalExceptionHandler (Problem Details)
 │   └── web/          PageResponse, CurrentActorProvider
-└── config/           API versioning, sample data, phase-1 actor
+├── security/         SecurityConfig (rules), Roles
+│   └── user/         AppUser, repository, DatabaseUserDetailsService (+ hash upgrade), DemoUserSeeder
+└── config/           API versioning, sample data, anonymous actor
 ```
 
 Key decisions:
@@ -129,7 +148,7 @@ Key decisions:
 - **CRUD is layered; search is a vertical slice.** `order/search` holds everything the search feature needs: controller, request and response types, mappers, API vocabulary and its own `EntityManager` query. Only the controller and request/response types are public; the rest is package-private, so the compiler enforces the boundary. It shares only the `Order` entity with the rest of the app.
 - **Explicit mapping in search.** `request (API terms) → criteria (domain terms) → JPQL → entities → response (API terms)`. Every filter value is a bound parameter, and sorting only uses whitelisted expressions, so user input never reaches the SQL text.
 - **Rules live in the domain.** Allowed status transitions are defined on `OrderStatus`; only `CREATED` orders can be edited.
-- **Ready for security.** `createdBy`/`updatedBy` come from `CurrentActorProvider`. Phase 1 returns `anonymous`; phase 2 swaps in an implementation that reads the user from the JWT, without changing business code.
+- **Actor seam.** `createdBy`/`updatedBy` come from the `CurrentActorProvider` interface; at this point it still returns `anonymous` (on `main` it returns the authenticated user, without any change in business code).
 
 ## Configuration
 
