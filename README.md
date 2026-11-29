@@ -200,6 +200,34 @@ They cover CRUD, validation, status rules, paging, versioning, actuator health a
 `OrderSecurityIntegrationTest` covers the access policy end to end with real users, BCrypt hashes and HTTP Basic:
 401 cases, role rules and hierarchy, deny-by-default, and the ownership rule. Business tests run as a mock admin.
 
+## How to follow along
+
+The project was built in small, tagged steps, so you can check out any point and see exactly what changed.
+
+```bash
+git checkout <tag>          # e.g. git checkout phase2-step5
+./start.sh --skip-tests     # intermediate steps: see the note on tests below
+git checkout main           # back to the latest version
+```
+
+| Tag | What it adds | Try | Diff |
+|---|---|---|---|
+| `v0.1.0-phase1` | REST API: CRUD, status lifecycle, search slice, API versioning, Problem Details, sample data | Any endpoint, no credentials | — |
+| `phase2-step1-3` | Spring Security starter; own stateless filter chain (HTTP Basic, CSRF off, public health); fixed user `dev` / `password` | No credentials → 401; `dev` → 200/201 | [step 1-3](https://github.com/debajdutta/spring-boot-order-service/compare/v0.1.0-phase1...phase2-step1-3) |
+| `phase2-step4` | Users `paige`, `penn`, `ada`, `noah` (in memory) with roles; BCrypt password encoder. Roles not enforced yet | Any user can do everything | [step 4](https://github.com/debajdutta/spring-boot-order-service/compare/phase2-step1-3...phase2-step4) |
+| `phase2-step5` | Role rules per endpoint (READER / WRITER / ADMIN), role hierarchy, deny by default | `paige` POST → 403; `noah` → 403 | [step 5](https://github.com/debajdutta/spring-boot-order-service/compare/phase2-step4...phase2-step5) |
+| `phase2-step6` | Users and roles in the database (`app_users`), `UserDetailsService` backed by JPA, demo-user seeder | Disable a user in SQL → 401 | [step 6](https://github.com/debajdutta/spring-boot-order-service/compare/phase2-step5...phase2-step6) |
+| `phase2-step7` | `createdBy` / `updatedBy` = authenticated user; 401/403 as Problem Details JSON | `penn` creates → `createdBy: penn` | [step 7](https://github.com/debajdutta/spring-boot-order-service/compare/phase2-step6...phase2-step7) |
+| `phase2-step8` | Method security: writers change only the orders they created (`@PreAuthorize`) | `penn` PATCH someone else's order → 403 | [step 8](https://github.com/debajdutta/spring-boot-order-service/compare/phase2-step7...phase2-step8) |
+| `phase2-step9` | Tests fixed and end-to-end security tests (36 tests) | `./mvnw test` | [step 9](https://github.com/debajdutta/spring-boot-order-service/compare/phase2-step8...phase2-step9) |
+| `v0.2.0-phase2` | Phase 2 complete: Javadoc, this README, Postman with Basic Auth | Postman **Security** folder | [polish](https://github.com/debajdutta/spring-boot-order-service/compare/phase2-step9...v0.2.0-phase2) |
+| `phase2-side-6b` | Side track (not merged): BCrypt → Argon2id migration on next login | Log in, watch the hash change | [side track](https://github.com/debajdutta/spring-boot-order-service/compare/phase2-step6...phase2-side-6b) |
+
+Notes for older tags:
+- **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
+- **Tests:** from `phase2-step1-3` until `phase2-step9` the existing tests send no credentials and fail with 401; start those steps with `./start.sh --skip-tests`. All tests pass from `phase2-step9` on.
+- **Database between steps:** users are in memory up to step 5 and in MySQL from step 6. After trying `phase2-side-6b`, delete the users (`DELETE FROM app_user_roles; DELETE FROM app_users;`) before going back, since other steps can't read `{argon2}` hashes; they're recreated on the next start.
+
 ## Roadmap
 
 - [x] **Phase 1:** REST API, search, versioning, error handling, tests, Postman collection
