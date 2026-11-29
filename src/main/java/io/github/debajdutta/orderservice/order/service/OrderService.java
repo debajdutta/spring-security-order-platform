@@ -13,13 +13,19 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Business logic for orders. Controllers stay thin; transactions and rules live here.
- * Who may call what is decided in security/SecurityConfig (URL rules); method-level rules
- * (@PreAuthorize, e.g. "only the creator may edit") are planned for phase 2 step 8.
+ *
+ * Access is checked at two levels:
+ *   - URL rules in security/SecurityConfig: which role may call which endpoint at all.
+ *   - {@link org.springframework.security.access.prepost.PreAuthorize @PreAuthorize} on methods below: rules that need the order's data
+ *     ("a WRITER may change only orders they created; an ADMIN may change any").
+ *     On the service, not the controller, so they apply whatever calls the method.
+ * The ownership check runs before the method body; a denial becomes a 403 (GlobalExceptionHandler).
  */
 @Slf4j
 @Service
@@ -51,6 +57,7 @@ public class OrderService {
     }
 
     @Transactional
+    @PreAuthorize("hasRole('ADMIN') or @orderAccess.isCreator(#id, authentication)")
     public OrderResponse replace(Long id, UpdateOrderRequest req) {
         Order order = findOrThrow(id);
         if (order.getStatus() != OrderStatus.CREATED) {
@@ -67,7 +74,40 @@ public class OrderService {
         return OrderResponse.from(repository.saveAndFlush(order));
     }
 
+    /**
+     * Changes the order's status if the transition is allowed.
+     *
+     * <p>How the {@code @PreAuthorize} expression works (same rule as on {@code replace(...)}):
+     * it is a SpEL expression, evaluated at runtime by the method-security proxy before this method
+     * runs. Names are resolved against Spring Security's root object,
+     * {@link org.springframework.security.access.expression.method.MethodSecurityExpressionRoot}
+     * (see it, and its parent {@link org.springframework.security.access.expression.SecurityExpressionRoot},
+     * for all built-in names):
+     * <ul>
+     *   <li>{@code hasRole('ADMIN')}: a method on the root object (role hierarchy applies)</li>
+     *   <li>{@code authentication}: resolved to the root's
+     *       {@link org.springframework.security.access.expression.SecurityExpressionRoot#getAuthentication()},
+     *       the logged-in user from the SecurityContext. A fixed name, not a parameter we declare; no type
+     *       is visible here because SpEL resolves it at runtime (it is an
+     *       {@link org.springframework.security.core.Authentication})</li>
+     *   <li>{@code #id}: this method's parameter {@code id}</li>
+     *   <li>{@code @orderAccess}: the Spring bean named "orderAccess" ({@link io.github.debajdutta.orderservice.security.OrderAccess})</li>
+     * </ul>
+     * The expression then simply calls {@code orderAccess.isCreator(id, authentication)}, passing values by
+     * position. The compiler doesn't check the string, so typos fail only at runtime: tests cover these paths.
+     *
+     * <p>Equivalent hand-written check (what the annotation saves us from writing in business code):
+     * <pre>{@code
+     * Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+     * boolean admin = auth.getAuthorities().stream()
+     *         .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+     * if (!admin && !orderAccess.isCreator(id, auth)) {
+     *     throw new AccessDeniedException("Not your order"); // -> 403
+     * }
+     * }</pre>
+     */
     @Transactional
+    @PreAuthorize("hasRole('ADMIN') or @orderAccess.isCreator(#id, authentication)")
     public OrderResponse changeStatus(Long id, OrderStatus target) {
         Order order = findOrThrow(id);
         OrderStatus current = order.getStatus();

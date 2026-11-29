@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -49,6 +50,20 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /** Query parameters that parsed fine but break the endpoint's rules (e.g. search). */
+    /**
+     * Method-level denial (@PreAuthorize, e.g. a WRITER changing someone else's order).
+     * Unlike URL-rule denials, this is thrown inside the controller call, so it arrives here;
+     * without this handler the catch-all below would turn it into a 500.
+     * Same body as the filter-level 403 (security/ProblemDetailsSecurityHandlers).
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ProblemDetail handleAccessDenied(AccessDeniedException ex) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN,
+                "You are signed in, but your role does not allow this operation.");
+        pd.setTitle("Forbidden");
+        return pd;
+    }
+
     @ExceptionHandler(InvalidRequestException.class)
     public ProblemDetail handleInvalidRequest(InvalidRequestException ex) {
         ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "One or more parameters are invalid");

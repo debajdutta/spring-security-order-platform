@@ -30,10 +30,9 @@ import java.net.URI;
 /**
  * Orders REST API, version 1: /api/v1/orders (see config/ApiVersioningConfig).
  *
- * Access (enforced in security/SecurityConfig, not here):
- *   GET            -> READER
- *   POST/PUT/PATCH -> WRITER
- *   DELETE         -> ADMIN
+ * Access is not checked here:
+ *   - role per endpoint: security/SecurityConfig (GET READER, POST/PUT/PATCH WRITER, DELETE ADMIN)
+ *   - "only your own orders" for PUT/PATCH: @PreAuthorize in OrderService
  */
 @RestController
 @RequestMapping("/api/{version}/orders")

@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
@@ -45,13 +46,18 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  *   /actuator/**                         ADMIN
  *   GET            /api/{v}/orders/**    READER   (list, get one, search)
  *   POST           /api/{v}/orders       WRITER   (create)
- *   PUT, PATCH     /api/{v}/orders/**    WRITER   (replace, change status)
+ *   PUT, PATCH     /api/{v}/orders/**    WRITER   (replace, change status; only own orders, see below)
  *   DELETE         /api/{v}/orders/**    ADMIN
  *   anything else                        denied: a new endpoint must get a rule before it can be called
  *
  * Role hierarchy: ADMIN includes WRITER, WRITER includes READER, so each user needs one role only.
+ *
+ * These URL rules are the coarse gate. Rules that depend on the data are method-level
+ * (@EnableMethodSecurity + @PreAuthorize): e.g. OrderService lets a WRITER change only the
+ * orders they created (security/OrderAccess), while an ADMIN may change any order.
  */
 @Configuration
+@EnableMethodSecurity // enables @PreAuthorize on methods (e.g. OrderService ownership rules)
 public class SecurityConfig {
 
     @Bean
