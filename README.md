@@ -235,6 +235,7 @@ Notes for older tags:
   - [x] *Side track 6b (optional, done on branch `assignment/6b-argon2`, tag `phase2-side-6b`, **not merged**):* migrate password hashing from BCrypt to Argon2id without password resets: Argon2id becomes the default for new hashes, existing `{bcrypt}` hashes keep working and are re-hashed on each user's next successful login
 - [ ] **Phase 3: Own token issuer:** an `auth-server` built on Spring Authorization Server issues JWTs for the same users; order-service becomes an OAuth2 resource server
 - [ ] **Phase 4: Microsoft Entra ID:** the resource server trusts Entra instead; users, roles and consent are managed in Entra
+- [ ] *Side track (planned): business rules and data-level access rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer and list filtering by region/team; after phase 3
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)
 - [ ] OpenAPI documentation
 - [ ] Container image and CI pipeline
