@@ -22,7 +22,7 @@ import java.time.LocalDate;
  * (String -> BigDecimal / LocalDate / Integer; a bad value gives 400); all meaning is
  * applied in OrderSearchRequestMapper.
  *
- * Phase 2 role: Orders.Reader
+ * Access: READER (enforced in security/SecurityConfig).
  */
 @RestController
 @RequestMapping("/api/{version}/orders/search")

@@ -5,7 +5,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
@@ -36,6 +35,9 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  *     and leaving it on rejects every POST/PUT/PATCH/DELETE.
  *   - HTTP Basic only: no login form or redirect.
  *   - Not authenticated (no or wrong credentials) -> 401. Authenticated but role not allowed -> 403.
+ *     Both are returned as Problem Details JSON (ProblemDetailsSecurityHandlers), like other API errors.
+ *   - The authenticated user is available to the rest of the app through the SecurityContext
+ *     (SecurityContextActorProvider fills createdBy / updatedBy with the username).
  *
  * Access rules (checked top to bottom, first match wins):
  *   /actuator/health                     public (load balancers and Kubernetes probes)
@@ -67,7 +69,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/*/orders/**").hasRole(WRITER)
                         .requestMatchers(HttpMethod.DELETE, "/api/*/orders/**").hasRole(ADMIN)
                         .anyRequest().denyAll())
-                .httpBasic(Customizer.withDefaults());
+                // Our 401 handler for failed or missing Basic credentials...
+                .httpBasic(basic -> basic.authenticationEntryPoint(ProblemDetailsSecurityHandlers.unauthorized()))
+                // ...and for all other 401/403 decisions taken by the access rules above
+                .exceptionHandling(e -> e
+                        .authenticationEntryPoint(ProblemDetailsSecurityHandlers.unauthorized())
+                        .accessDeniedHandler(ProblemDetailsSecurityHandlers.forbidden()));
         return http.build();
     }
 

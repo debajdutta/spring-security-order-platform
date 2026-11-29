@@ -18,7 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Business logic for orders. Controllers stay thin; transactions and rules live here.
- * Phase 2 will add @PreAuthorize on these methods.
+ * Who may call what is decided in security/SecurityConfig (URL rules); method-level rules
+ * (@PreAuthorize, e.g. "only the creator may edit") are planned for phase 2 step 8.
  */
 @Slf4j
 @Service
