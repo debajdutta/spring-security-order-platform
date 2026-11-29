@@ -1,9 +1,10 @@
 package io.github.debajdutta.orderservice.common.web;
 
 /**
- * Who is making the current request. Phase 1 returns a fixed value;
- * in phase 2 (Entra ID) the implementation will read the "oid" claim from the JWT.
- * Services depend on this interface, so adding security needs no service changes.
+ * Who is making the current request, for createdBy / updatedBy.
+ * Implementation: security/SecurityContextActorProvider (the authenticated username).
+ * With token-based authentication, only the implementation would change (e.g. the user id from the token).
+ * Services depend only on this interface, so changing how users authenticate needs no service changes.
  */
 public interface CurrentActorProvider {
 

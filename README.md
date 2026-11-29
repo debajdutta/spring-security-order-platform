@@ -1,13 +1,15 @@
 # order-service
 
 A Spring Boot REST API for managing orders, built as a learning and portfolio project.
-It is developed in phases: **phase 1 (this version)** delivers the API with no authentication;
-**phase 2** adds OAuth2 security with Microsoft Entra ID and role-based access.
+It is built in phases: **phase 1** delivered the API; **phase 2 (this version)** secures it with
+Spring Security (HTTP Basic, users and roles in the database, method-level ownership rules).
+Later phases move to tokens: an own authorization server, then Microsoft Entra ID.
 
-**Stack:** Java 21 · Spring Boot 4.2 (Spring Framework 7) · Spring Data JPA / Hibernate · MySQL 8 · H2 (tests) · Lombok · Maven
+**Stack:** Java 21 · Spring Boot 4.2 (Spring Framework 7) · Spring Security 7 · Spring Data JPA / Hibernate · MySQL 8 · H2 (tests) · Lombok · Maven
 
 ## Features
 
+- **Secured with Spring Security:** HTTP Basic, users and roles stored in the database (BCrypt hashes), per-endpoint role rules with a role hierarchy, and a method-level **ownership rule** (writers change only their own orders)
 - CRUD API for orders with a **status lifecycle** enforced in the domain (`CREATED → CONFIRMED → SHIPPED → DELIVERED`, or `→ CANCELLED`)
 - **Search endpoint** with its own API vocabulary, explicit request/response mapping and a hand-written JPQL query
 - **API versioning** in the URL (`/api/v1/...`) using Spring Framework 7's built-in support
@@ -15,7 +17,7 @@ It is developed in phases: **phase 1 (this version)** delivers the API with no a
 - **Optimistic locking** (`@Version`) so concurrent updates can't silently overwrite each other
 - **Actuator** endpoints for health (including DB), info, metrics and mappings
 - **100 sample orders** generated on startup for realistic testing
-- **21 integration tests** against an in-memory database, plus a Postman collection
+- **36 integration tests** against an in-memory database (business rules, search, and the full access policy with real users and HTTP Basic), plus a Postman collection
 
 ## Quick start
 
@@ -35,12 +37,49 @@ cp .env.example .env.local      # then edit DB_USERNAME / DB_PASSWORD
 ./start.sh                      # or: ./start.sh --skip-tests
 ```
 
-Tables are created automatically, and the table is topped up to 100 sample orders on first start.
+Tables are created automatically, the orders table is topped up to 100 sample orders, and four demo users are created
+on first start (see [Security](#security)). Every API call needs HTTP Basic credentials, e.g. `ada` / `password`.
 
 Check it is up: <http://localhost:8080/actuator/health> should report `"status":"UP"` with the database `UP`.
 
-**Postman:** import both files in [`postman/`](postman/), select the **order-service local** environment and run the collection
-(happy path, error cases, search and versioning folders).
+**Postman:** import both files in [`postman/`](postman/), select the **order-service local** environment and run the collection.
+Requests use Basic Auth with the environment's `username` / `password` (default `ada`, the admin); the **Security** folder
+shows each user's allowed and forbidden calls.
+
+## Security
+
+Spring Security protects every endpoint. The API is **stateless**: no session, the client sends HTTP Basic
+credentials on every request (CSRF protection is therefore off).
+
+**Demo users** (created on startup if missing; password `password`, or `APP_USER_PASSWORD`):
+
+| User | Role | Can |
+|---|---|---|
+| `paige` | READER | list, get, search |
+| `penn` | WRITER | + create; replace / change status of **orders he created** |
+| `ada` | ADMIN | everything: change any order, delete, actuator details |
+| `noah` | *(none)* | nothing (403) |
+
+**Access rules** (`security/SecurityConfig`, first match wins; role hierarchy ADMIN ⊃ WRITER ⊃ READER):
+
+| Request | Required |
+|---|---|
+| `/actuator/health` | public |
+| other `/actuator/**` | ADMIN |
+| `GET /api/v1/orders/**` (list, get, search) | READER |
+| `POST /api/v1/orders` | WRITER |
+| `PUT`, `PATCH /api/v1/orders/**` | WRITER, **and** the user created the order (or is ADMIN) |
+| `DELETE /api/v1/orders/**` | ADMIN |
+| anything else | denied |
+
+The ownership rule is method-level: `@PreAuthorize("hasRole('ADMIN') or @orderAccess.isCreator(#id, authentication)")`
+on `OrderService`, because it needs the order's data.
+
+**Responses:** no or wrong credentials, or a disabled account → **401** (with `WWW-Authenticate: Basic`); a known user
+without permission → **403**. Both use the same Problem Details JSON as other errors. `createdBy` / `updatedBy`
+record the authenticated username.
+
+Users live in tables `app_users` / `app_user_roles`; changing a role or `enabled` in the database takes effect on the next request.
 
 ## API
 
@@ -120,7 +159,9 @@ io.github.debajdutta.orderservice
 ├── common
 │   ├── exception/    Exceptions + GlobalExceptionHandler (Problem Details)
 │   └── web/          PageResponse, CurrentActorProvider
-└── config/           API versioning, sample data, phase-1 actor
+├── security/         SecurityConfig (rules), Roles, OrderAccess (ownership), actor, 401/403 handlers
+│   └── user/         AppUser entity, repository, DatabaseUserDetailsService, DemoUserSeeder
+└── config/           API versioning, sample data
 ```
 
 Key decisions:
@@ -129,7 +170,8 @@ Key decisions:
 - **CRUD is layered; search is a vertical slice.** `order/search` holds everything the search feature needs: controller, request and response types, mappers, API vocabulary and its own `EntityManager` query. Only the controller and request/response types are public; the rest is package-private, so the compiler enforces the boundary. It shares only the `Order` entity with the rest of the app.
 - **Explicit mapping in search.** `request (API terms) → criteria (domain terms) → JPQL → entities → response (API terms)`. Every filter value is a bound parameter, and sorting only uses whitelisted expressions, so user input never reaches the SQL text.
 - **Rules live in the domain.** Allowed status transitions are defined on `OrderStatus`; only `CREATED` orders can be edited.
-- **Ready for security.** `createdBy`/`updatedBy` come from `CurrentActorProvider`. Phase 1 returns `anonymous`; phase 2 swaps in an implementation that reads the user from the JWT, without changing business code.
+- **Security added without touching business code.** `createdBy`/`updatedBy` come from the `CurrentActorProvider` interface; its implementation reads the authenticated user from Spring Security's `SecurityContext`.
+- **Two levels of authorization.** URL rules in `SecurityConfig` are the coarse gate (role per endpoint, deny by default); `@PreAuthorize` on service methods handles rules that need data (ownership). The user model (`AppUser`) is separate from Spring Security's `UserDetails`; `DatabaseUserDetailsService` converts between them.
 
 ## Configuration
 
@@ -143,6 +185,7 @@ Settings are in `src/main/resources/application.properties`; database values com
 | `DB_PASSWORD` | *(none, required)* | MySQL password |
 | `app.seed-data` | `true` | Generate sample orders on startup |
 | `app.seed-order-count` | `100` | Number of orders to top the table up to |
+| `APP_USER_PASSWORD` | `password` (set by `start.sh`) | Password given to the demo users when first created |
 
 Sample data is deterministic and existing rows are never changed. To regenerate: `TRUNCATE TABLE orders;` and restart.
 
@@ -154,11 +197,16 @@ Sample data is deterministic and existing rows are never changed. To regenerate:
 
 Tests use an in-memory H2 database in MySQL mode, so no database server is needed.
 They cover CRUD, validation, status rules, paging, versioning, actuator health and every search filter and error case.
+`OrderSecurityIntegrationTest` covers the access policy end to end with real users, BCrypt hashes and HTTP Basic:
+401 cases, role rules and hierarchy, deny-by-default, and the ownership rule. Business tests run as a mock admin.
 
 ## Roadmap
 
 - [x] **Phase 1:** REST API, search, versioning, error handling, tests, Postman collection
-- [ ] **Phase 2:** OAuth2 Resource Server with Microsoft Entra ID. App roles `Orders.Reader` (read and search), `Orders.Writer` (create, update, change status) and `Orders.Admin` (delete, ops endpoints); 401/403 as Problem Details; real user ids in `createdBy`/`updatedBy`
+- [x] **Phase 2: Spring Security fundamentals:** HTTP Basic, users and roles in the database (BCrypt), per-endpoint authorization with a role hierarchy, method security and an ownership rule, 401/403 as Problem Details
+  - [ ] *Side track 6b (optional, branch `assignment/6b-argon2`):* migrate password hashing from BCrypt to Argon2id without password resets: Argon2id becomes the default for new hashes, existing `{bcrypt}` hashes keep working and are re-hashed on each user's next successful login
+- [ ] **Phase 3: Own token issuer:** an `auth-server` built on Spring Authorization Server issues JWTs for the same users; order-service becomes an OAuth2 resource server
+- [ ] **Phase 4: Microsoft Entra ID:** the resource server trusts Entra instead; users, roles and consent are managed in Entra
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)
 - [ ] OpenAPI documentation
 - [ ] Container image and CI pipeline

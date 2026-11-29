@@ -14,6 +14,10 @@ fi
 : "${DB_USERNAME:?DB_USERNAME not set - add it to .env.local}"
 : "${DB_PASSWORD:?DB_PASSWORD not set - add it to .env.local}"
 
+# Password given to the demo users paige, penn, ada and noah when they are first created in the
+# database. Local development only: override it in .env.local with APP_USER_PASSWORD='...'.
+export APP_USER_PASSWORD="${APP_USER_PASSWORD:-password}"
+
 # Stop a previous run of this app still holding the port (only if it is a Java process).
 PORT="${SERVER_PORT:-8080}"
 PIDS="$(lsof -ti "tcp:${PORT}" -sTCP:LISTEN 2>/dev/null || true)"

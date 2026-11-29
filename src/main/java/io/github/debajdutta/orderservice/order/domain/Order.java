@@ -22,7 +22,7 @@ import java.time.Instant;
 /**
  * JPA entity for an order.
  *
- * Lombok note: @Getter/@Setter only, deliberately NOT @Data. @Data generates
+ * Lombok note: {@link lombok.Getter @Getter}/{@link lombok.Setter @Setter} only, deliberately NOT {@link lombok.Data @Data}. @Data generates
  * equals/hashCode/toString over all fields, which misbehaves with JPA
  * (lazy loading, changing hash once the id is assigned).
  */
@@ -57,7 +57,7 @@ public class Order {
     @Version
     private Long version;
 
-    /** Who created / last changed the order. Placeholder until phase 2 fills it from the token's oid. */
+    /** Who created / last changed the order: the authenticated username (see CurrentActorProvider), "seed" for sample data. */
     @Column(name = "created_by", length = 100, updatable = false)
     private String createdBy;
 

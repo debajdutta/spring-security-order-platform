@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -19,7 +20,7 @@ import java.util.Map;
 /**
  * Turns exceptions into RFC 9457 "Problem Details" JSON
  * (type, title, status, detail, instance + extra properties).
- * Extending ResponseEntityExceptionHandler covers Spring MVC's own errors
+ * Extending {@link org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler ResponseEntityExceptionHandler} covers Spring MVC's own errors
  * (malformed JSON, wrong method, unsupported media type) in the same format.
  */
 @Slf4j
@@ -49,6 +50,21 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /** Query parameters that parsed fine but break the endpoint's rules (e.g. search). */
+    /**
+     * Method-level denial ({@link org.springframework.security.access.prepost.PreAuthorize @PreAuthorize}, e.g. a WRITER changing someone else's order):
+     * {@link org.springframework.security.access.AccessDeniedException AccessDeniedException}.
+     * Unlike URL-rule denials, this is thrown inside the controller call, so it arrives here;
+     * without this handler the catch-all below would turn it into a 500.
+     * Same body as the filter-level 403 (security/ProblemDetailsSecurityHandlers).
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ProblemDetail handleAccessDenied(AccessDeniedException ex) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN,
+                "You are signed in, but your role does not allow this operation.");
+        pd.setTitle("Forbidden");
+        return pd;
+    }
+
     @ExceptionHandler(InvalidRequestException.class)
     public ProblemDetail handleInvalidRequest(InvalidRequestException ex) {
         ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "One or more parameters are invalid");
@@ -57,7 +73,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return pd;
     }
 
-    /** Bean Validation failures on @Valid request bodies: 400 with a field -> message map. */
+    /** Bean Validation failures on {@link jakarta.validation.Valid @Valid} request bodies: 400 with a field -> message map. */
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(
             MethodArgumentNotValidException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {

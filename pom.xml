@@ -12,7 +12,7 @@
 	<artifactId>order-service</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<name>order-service</name>
-	<description>Order Service - Spring Boot REST API prototype (phase 1: no security)</description>
+	<description>Order Service - Spring Boot REST API secured with Spring Security (HTTP Basic, database users, roles)</description>
 	<url/>
 	<licenses>
 		<license/>
@@ -45,6 +45,20 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc</artifactId>
+		</dependency>
+		<!--
+			Spring Security.
+			Once on the classpath, Spring Boot secures every endpoint by default:
+			  - all requests require authentication (including /actuator/health)
+			  - HTTP Basic for API clients, a generated /login form for browsers
+			  - one in-memory user "user" with a random password printed in the startup log
+			We replace these defaults: our own rules live in security/SecurityConfig
+			(stateless, HTTP Basic, CSRF off, role rules), and users with roles are loaded
+			from the database by security/user/DatabaseUserDetailsService.
+		-->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security</artifactId>
 		</dependency>
 
 		<dependency>
@@ -87,6 +101,15 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<!--
+			Spring Security test support: @WithMockUser (run a test as a given user/role)
+			and httpBasic(...) for MockMvc requests; also applies the security filter chain to MockMvc.
+		-->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security-test</artifactId>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>
