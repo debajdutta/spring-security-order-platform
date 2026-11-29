@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -23,6 +24,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** End-to-end API tests against H2: controller -> service -> JPA -> DB. */
 @SpringBootTest
 @AutoConfigureMockMvc
+// Business behaviour tests: every request runs as an authenticated ADMIN (allowed everywhere),
+// so security doesn't get in the way. Access rules are tested in OrderSecurityIntegrationTest.
+@WithMockUser(username = "test-admin", roles = "ADMIN")
 class OrderApiIntegrationTest {
 
     private static final String VALID_ORDER = """
@@ -56,7 +60,7 @@ class OrderApiIntegrationTest {
                 .andExpect(header().string("Location", containsString("/api/v1/orders/")))
                 .andExpect(jsonPath("$.status").value("CREATED"))
                 .andExpect(jsonPath("$.totalAmount").value(399.98))
-                .andExpect(jsonPath("$.createdBy").value("anonymous"));
+                .andExpect(jsonPath("$.createdBy").value("test-admin"));
     }
 
     @Test
