@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 import java.util.Set;
 
 /**
- * Inserts the demo personas on startup if they don't exist yet:
+ * Inserts the demo personas on startup (an {@link org.springframework.boot.ApplicationRunner ApplicationRunner}) if they don't exist yet:
  *   paige  READER   read orders
  *   penn   WRITER   create / change orders
  *   ada    ADMIN    everything, including delete
@@ -22,7 +22,8 @@ import java.util.Set;
  * Existing users are never changed, so edits made in the database (a new role, enabled = false,
  * another password hash) survive restarts. The demo password (APP_USER_PASSWORD) is only used
  * when a user is first created; changing it later does not change stored passwords.
- * Turned off with app.seed-data=false (tests do this).
+ * Turned off with app.seed-data=false (tests do this), via
+ * {@link org.springframework.boot.autoconfigure.condition.ConditionalOnProperty @ConditionalOnProperty}.
  */
 @Slf4j
 @Component

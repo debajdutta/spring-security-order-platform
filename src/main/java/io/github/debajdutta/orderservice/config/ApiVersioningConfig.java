@@ -8,12 +8,14 @@ import org.springframework.web.servlet.config.annotation.ApiVersionConfigurer;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
- * Spring Framework 7 built-in API versioning, using the URL path:
+ * Spring Framework 7 built-in API versioning, configured through
+ * {@link org.springframework.web.servlet.config.annotation.WebMvcConfigurer#configureApiVersioning(org.springframework.web.servlet.config.annotation.ApiVersionConfigurer) WebMvcConfigurer.configureApiVersioning}
+ * ({@link org.springframework.web.servlet.config.annotation.ApiVersionConfigurer ApiVersionConfigurer}), using the URL path:
  *
  *   /api/v1/orders  ->  the segment after /api/ ("v1") holds the version
  *
  * Controllers declare their path as "/api/{version}/..." and each handler method
- * says which version it serves, e.g. @GetMapping(path = "/{id}", version = "1").
+ * says which version it serves, e.g. {@link org.springframework.web.bind.annotation.GetMapping @GetMapping}(path = "/{id}", version = "1").
  * A v2 endpoint can later sit next to the v1 one in the same controller.
  *
  * Behaviour:

@@ -38,7 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   noah   (none)   nothing (403)
  *   ghost  WRITER   disabled account (401)
  *
- * Also the safety net for the @PreAuthorize SpEL expressions in OrderService,
+ * Also the safety net for the {@link org.springframework.security.access.prepost.PreAuthorize @PreAuthorize} SpEL expressions in OrderService,
  * which the compiler cannot check.
  */
 @SpringBootTest

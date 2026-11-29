@@ -17,7 +17,7 @@ import java.time.LocalDate;
  *   /api/v1/orders/search?customer=alice&state=open&minTotal=50&placedFrom=2026-11-01
  *                      &orderBy=total&direction=desc&limit=10&offset=0
  *
- * Every parameter is named explicitly with @RequestParam(name = ...), so the API names are
+ * Every parameter is named explicitly with {@link org.springframework.web.bind.annotation.RequestParam @RequestParam}(name = ...), so the API names are
  * visible here and independent of the entity. Spring only converts types
  * (String -> BigDecimal / LocalDate / Integer; a bad value gives 400); all meaning is
  * applied in OrderSearchRequestMapper.

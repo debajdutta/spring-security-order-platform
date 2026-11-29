@@ -21,8 +21,10 @@ import java.util.Set;
 /**
  * A user account stored in the database (tables app_users and app_user_roles).
  *
- * Deliberately NOT implementing Spring Security's UserDetails: this entity is our data model,
- * and DatabaseUserDetailsService converts it into Spring's User at login. That keeps the
+ * Deliberately NOT implementing Spring Security's
+ * {@link org.springframework.security.core.userdetails.UserDetails UserDetails}: this entity is our data model,
+ * and DatabaseUserDetailsService converts it into Spring's
+ * {@link org.springframework.security.core.userdetails.User User} at login. That keeps the
  * persistence model free of security-framework types. (A common shortcut is to let the entity
  * implement UserDetails directly; it works, but couples the two.)
  */

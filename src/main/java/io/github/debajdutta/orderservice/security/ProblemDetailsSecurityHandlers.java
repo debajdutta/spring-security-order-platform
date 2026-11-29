@@ -13,7 +13,8 @@ import java.io.IOException;
  * 401 and 403 responses in the same RFC 9457 Problem Details JSON as every other API error
  * (GlobalExceptionHandler). Spring Security's defaults send an empty body.
  *
- * These run inside the security filter chain, before any controller, so @RestControllerAdvice
+ * These run inside the security filter chain, before any controller, so
+ * {@link org.springframework.web.bind.annotation.RestControllerAdvice @RestControllerAdvice}
  * never sees these errors; that's why security needs its own handlers.
  */
 final class ProblemDetailsSecurityHandlers {
@@ -22,7 +23,7 @@ final class ProblemDetailsSecurityHandlers {
     }
 
     /**
-     * 401: no credentials, wrong credentials, or a disabled account.
+     * 401 ({@link org.springframework.security.web.AuthenticationEntryPoint AuthenticationEntryPoint}): no credentials, wrong credentials, or a disabled account.
      * Keeps the standard "WWW-Authenticate: Basic" header that tells clients how to authenticate.
      */
     static AuthenticationEntryPoint unauthorized() {
@@ -33,7 +34,7 @@ final class ProblemDetailsSecurityHandlers {
         };
     }
 
-    /** 403: the user is known, but their role does not allow this operation. */
+    /** 403 ({@link org.springframework.security.web.access.AccessDeniedHandler AccessDeniedHandler}): the user is known, but their role does not allow this operation. */
     static AccessDeniedHandler forbidden() {
         return (request, response, ex) -> write(request, response, 403, "Forbidden",
                 "You are signed in, but your role does not allow this operation.");

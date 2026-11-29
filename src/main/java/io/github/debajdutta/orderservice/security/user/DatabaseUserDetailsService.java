@@ -10,11 +10,13 @@ import org.springframework.stereotype.Service;
 /**
  * Where Spring Security gets users from: the database.
  *
- * At login (HTTP Basic), Spring Security's DaoAuthenticationProvider calls loadUserByUsername,
- * then checks the password sent by the client against the stored hash using the PasswordEncoder bean,
+ * At login (HTTP Basic), Spring Security's
+ * {@link org.springframework.security.authentication.dao.DaoAuthenticationProvider DaoAuthenticationProvider} calls loadUserByUsername,
+ * then checks the password sent by the client against the stored hash using the
+ * {@link org.springframework.security.crypto.password.PasswordEncoder PasswordEncoder} bean,
  * and checks the account flags (enabled, ...). We only load and convert; we never compare passwords here.
  *
- * Being the only UserDetailsService bean, it replaces any default user from Spring Boot.
+ * Being the only {@link org.springframework.security.core.userdetails.UserDetailsService UserDetailsService} bean, it replaces any default user from Spring Boot.
  */
 @Service
 @RequiredArgsConstructor

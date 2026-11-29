@@ -5,7 +5,7 @@ import org.springframework.data.domain.Page;
 import java.util.List;
 
 /**
- * Stable JSON shape for paged results. Serializing Spring Data's Page directly
+ * Stable JSON shape for paged results. Serializing Spring Data's {@link org.springframework.data.domain.Page Page} directly
  * is discouraged because its JSON structure is not a guaranteed contract.
  */
 public record PageResponse<T>(

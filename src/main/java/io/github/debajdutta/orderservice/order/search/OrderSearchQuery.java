@@ -12,7 +12,8 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Hand-written search query - no method-name magic. Owned by the search slice:
+ * Hand-written search query (JPQL through the JPA {@link jakarta.persistence.EntityManager EntityManager}) - no method-name magic.
+ * Owned by the search slice:
  * nothing outside this package uses it, so it does not live in the shared OrderRepository.
  *
  * Builds one JPQL WHERE clause from whichever filters are present, then runs:

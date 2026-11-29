@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Data-level access checks for orders, used from @PreAuthorize expressions as "@orderAccess".
+ * Data-level access checks for orders, used from {@link org.springframework.security.access.prepost.PreAuthorize @PreAuthorize} expressions as "@orderAccess".
  *
  * Role rules (SecurityConfig) answer "may a WRITER change orders at all?". This answers
  * "may THIS user change THIS order?", which needs the order's data, so it can't be a URL rule.

@@ -20,7 +20,7 @@ import java.util.Map;
 /**
  * Turns exceptions into RFC 9457 "Problem Details" JSON
  * (type, title, status, detail, instance + extra properties).
- * Extending ResponseEntityExceptionHandler covers Spring MVC's own errors
+ * Extending {@link org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler ResponseEntityExceptionHandler} covers Spring MVC's own errors
  * (malformed JSON, wrong method, unsupported media type) in the same format.
  */
 @Slf4j
@@ -51,7 +51,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     /** Query parameters that parsed fine but break the endpoint's rules (e.g. search). */
     /**
-     * Method-level denial (@PreAuthorize, e.g. a WRITER changing someone else's order).
+     * Method-level denial ({@link org.springframework.security.access.prepost.PreAuthorize @PreAuthorize}, e.g. a WRITER changing someone else's order):
+     * {@link org.springframework.security.access.AccessDeniedException AccessDeniedException}.
      * Unlike URL-rule denials, this is thrown inside the controller call, so it arrives here;
      * without this handler the catch-all below would turn it into a 500.
      * Same body as the filter-level 403 (security/ProblemDetailsSecurityHandlers).
@@ -72,7 +73,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return pd;
     }
 
-    /** Bean Validation failures on @Valid request bodies: 400 with a field -> message map. */
+    /** Bean Validation failures on {@link jakarta.validation.Valid @Valid} request bodies: 400 with a field -> message map. */
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(
             MethodArgumentNotValidException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {

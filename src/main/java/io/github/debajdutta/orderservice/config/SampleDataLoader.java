@@ -20,7 +20,8 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * Tops the orders table up to app.seed-order-count (default 100) on startup.
+ * Tops the orders table up to app.seed-order-count (default 100) on startup
+ * (an {@link org.springframework.boot.ApplicationRunner ApplicationRunner}).
  * Existing rows are never touched; restarting does nothing once the target is reached.
  *
  * Data is varied on purpose so list/search/paging can be exercised:
@@ -28,7 +29,8 @@ import java.util.Random;
  * and createdAt spread over the last ~120 days.
  * The random generator is seeded, so the same data is produced every time.
  *
- * Turn off with app.seed-data=false (tests do this).
+ * Turn off with app.seed-data=false (tests do this), via
+ * {@link org.springframework.boot.autoconfigure.condition.ConditionalOnProperty @ConditionalOnProperty}.
  */
 @Slf4j
 @Component

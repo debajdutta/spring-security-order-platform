@@ -15,7 +15,7 @@ fi
 : "${DB_PASSWORD:?DB_PASSWORD not set - add it to .env.local}"
 
 # Password given to the demo users paige, penn, ada and noah when they are first created in the
-# database (phase 2). Local development only: override it in .env.local with APP_USER_PASSWORD='...'.
+# database. Local development only: override it in .env.local with APP_USER_PASSWORD='...'.
 export APP_USER_PASSWORD="${APP_USER_PASSWORD:-password}"
 
 # Stop a previous run of this app still holding the port (only if it is a Java process).

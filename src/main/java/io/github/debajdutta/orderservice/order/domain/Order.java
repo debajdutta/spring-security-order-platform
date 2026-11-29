@@ -22,7 +22,7 @@ import java.time.Instant;
 /**
  * JPA entity for an order.
  *
- * Lombok note: @Getter/@Setter only, deliberately NOT @Data. @Data generates
+ * Lombok note: {@link lombok.Getter @Getter}/{@link lombok.Setter @Setter} only, deliberately NOT {@link lombok.Data @Data}. @Data generates
  * equals/hashCode/toString over all fields, which misbehaves with JPA
  * (lazy loading, changing hash once the id is assigned).
  */

@@ -9,10 +9,12 @@ import org.springframework.stereotype.Component;
 /**
  * Who is acting, for createdBy / updatedBy: the user Spring Security authenticated for this request.
  *
- * During a request Spring Security stores the authenticated user in the SecurityContext
- * (a per-thread holder), so any code can ask "who is calling?" without passing the user around.
- * OrderService only depends on the CurrentActorProvider interface; replacing the phase 1
- * AnonymousActorProvider with this class needed no change in business code.
+ * During a request Spring Security stores the authenticated user in the
+ * {@link org.springframework.security.core.context.SecurityContext SecurityContext}, reachable through
+ * {@link org.springframework.security.core.context.SecurityContextHolder SecurityContextHolder} (a per-thread holder), so any code can ask
+ * "who is calling?" without passing the user around.
+ * OrderService only depends on the CurrentActorProvider interface, so how the actor is determined
+ * can change without any change in business code.
  */
 @Component
 public class SecurityContextActorProvider implements CurrentActorProvider {

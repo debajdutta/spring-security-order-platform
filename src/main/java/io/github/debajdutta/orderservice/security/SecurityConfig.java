@@ -17,17 +17,20 @@ import static io.github.debajdutta.orderservice.security.Roles.READER;
 import static io.github.debajdutta.orderservice.security.Roles.WRITER;
 
 /**
- * Our own security rules for the API. Declaring a SecurityFilterChain bean replaces
+ * Our own security rules for the API. Declaring a
+ * {@link org.springframework.security.web.SecurityFilterChain SecurityFilterChain} bean replaces
  * Spring Boot's default one (form login + HTTP Basic + CSRF + "everything authenticated").
  *
- * Important: a custom chain starts from nothing. Without authorizeHttpRequests(...) there is
- * no access check at all, and without httpBasic(...) nothing reads the credentials, so the
+ * Important: a custom chain starts from nothing. Without
+ * {@link org.springframework.security.config.annotation.web.builders.HttpSecurity#authorizeHttpRequests(org.springframework.security.config.Customizer) authorizeHttpRequests(...)} there is
+ * no access check at all, and without
+ * {@link org.springframework.security.config.annotation.web.builders.HttpSecurity#httpBasic(org.springframework.security.config.Customizer) httpBasic(...)} nothing reads the credentials, so the
  * API would be completely open. Every protection below must be declared explicitly.
  *
  * Users and their roles come from the database: user/DatabaseUserDetailsService loads them,
  * user/DemoUserSeeder creates paige (READER), penn (WRITER), ada (ADMIN) and noah (no role).
  * This class only decides what each role may do, so changing where users come from
- * (database now, tokens in later phases) does not change these rules.
+ * (a database here; an identity provider issuing tokens elsewhere) does not change these rules.
  *
  * How a request is handled:
  *   - Stateless: no HTTP session; the client sends credentials on every request.
@@ -37,7 +40,8 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  *   - HTTP Basic only: no login form or redirect.
  *   - Not authenticated (no or wrong credentials) -> 401. Authenticated but role not allowed -> 403.
  *     Both are returned as Problem Details JSON (ProblemDetailsSecurityHandlers), like other API errors.
- *   - The authenticated user is available to the rest of the app through the SecurityContext
+ *   - The authenticated user is available to the rest of the app through the
+ *     {@link org.springframework.security.core.context.SecurityContext SecurityContext}
  *     (SecurityContextActorProvider fills createdBy / updatedBy with the username).
  *
  * Access rules (checked top to bottom, first match wins):
@@ -53,7 +57,8 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  * Role hierarchy: ADMIN includes WRITER, WRITER includes READER, so each user needs one role only.
  *
  * These URL rules are the coarse gate. Rules that depend on the data are method-level
- * (@EnableMethodSecurity + @PreAuthorize): e.g. OrderService lets a WRITER change only the
+ * ({@link org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity @EnableMethodSecurity} + {@link org.springframework.security.access.prepost.PreAuthorize @PreAuthorize}):
+ * e.g. OrderService lets a WRITER change only the
  * orders they created (security/OrderAccess), while an ADMIN may change any order.
  */
 @Configuration
@@ -86,7 +91,8 @@ public class SecurityConfig {
 
     /**
      * Passwords are stored as hashes, never as plain text. At login Spring hashes what the client
-     * sent and compares it with the stored hash. The delegating encoder writes BCrypt hashes prefixed
+     * sent and compares it with the stored hash (a {@link org.springframework.security.crypto.password.PasswordEncoder PasswordEncoder}).
+     * The {@link org.springframework.security.crypto.password.DelegatingPasswordEncoder DelegatingPasswordEncoder} writes BCrypt hashes prefixed
      * with the algorithm, e.g. "{bcrypt}$2a$10$...", so stored passwords can later be migrated to a
      * stronger algorithm without breaking old ones. Used at login and by DemoUserSeeder.
      */
@@ -96,7 +102,8 @@ public class SecurityConfig {
     }
 
     /**
-     * ADMIN > WRITER > READER. Spring Security picks up a RoleHierarchy bean automatically and
+     * ADMIN > WRITER > READER. Spring Security picks up a
+     * {@link org.springframework.security.access.hierarchicalroles.RoleHierarchy RoleHierarchy} bean automatically and
      * applies it to hasRole(...) checks: ada (ADMIN) passes WRITER and READER rules, penn (WRITER) passes READER.
      */
     @Bean
