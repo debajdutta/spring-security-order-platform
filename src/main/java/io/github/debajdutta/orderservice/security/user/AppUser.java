@@ -39,8 +39,13 @@ public class AppUser {
     @Column(nullable = false, unique = true, length = 50)
     private String username;
 
-    /** Encoded password, e.g. "{bcrypt}$2a$10$...". Never the plain-text password. */
-    @Column(name = "password_hash", nullable = false, length = 100)
+    /**
+     * Encoded password with its algorithm id, e.g. "{argon2}$argon2id$v=19$..." (new) or
+     * "{bcrypt}$2a$10$..." (older, upgraded on next login). Never the plain-text password.
+     * Length: {argon2} hashes are ~105 characters ({bcrypt} ~68); 255 leaves room for stronger
+     * parameters or other algorithms later.
+     */
+    @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
     /** A disabled account cannot log in at all (401), whatever its roles. */
@@ -63,6 +68,11 @@ public class AppUser {
         user.passwordHash = passwordHash;
         user.roles = new HashSet<>(roles);
         return user;
+    }
+
+    /** Replace the stored hash, e.g. when an outdated hash is upgraded at login. Takes an already-encoded value. */
+    public void changePasswordHash(String newPasswordHash) {
+        this.passwordHash = newPasswordHash;
     }
 
     @Override

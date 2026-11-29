@@ -48,7 +48,7 @@ public class DemoUserSeeder implements ApplicationRunner {
         if (repository.existsByUsername(username)) {
             return;
         }
-        // Hash once per user; BCrypt's random salt makes every stored hash different
+        // Hashed with the default algorithm (Argon2id); its random salt makes every stored hash different
         repository.save(AppUser.create(username, passwordEncoder.encode(demoPassword), roles));
         log.info("Created demo user '{}' with roles {}", username, roles);
     }

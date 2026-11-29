@@ -8,9 +8,14 @@ import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+
+import java.util.HashMap;
+import java.util.Map;
 
 import static io.github.debajdutta.orderservice.security.Roles.ADMIN;
 import static io.github.debajdutta.orderservice.security.Roles.READER;
@@ -73,13 +78,26 @@ public class SecurityConfig {
 
     /**
      * Passwords are stored as hashes, never as plain text. At login Spring hashes what the client
-     * sent and compares it with the stored hash. The delegating encoder writes BCrypt hashes prefixed
-     * with the algorithm, e.g. "{bcrypt}$2a$10$...", so stored passwords can later be migrated to a
-     * stronger algorithm without breaking old ones. Used at login and by DemoUserSeeder.
+     * sent and compares it with the stored hash.
+     *
+     * Every stored hash carries its algorithm id as a prefix, so several algorithms can coexist:
+     *   {argon2}$argon2id$v=19$m=19456,t=2,p=1$...   new hashes (default)
+     *   {bcrypt}$2a$10$...                           older hashes, still verified
+     *
+     * Argon2id (OWASP's first choice) is memory-hard: each guess costs ~19 MiB, which makes GPU
+     * cracking of a stolen table far more expensive than with CPU-hard BCrypt.
+     * Parameters = OWASP minimum: salt 16 bytes, hash 32 bytes, parallelism 1, memory 19 MiB, 2 iterations.
+     *
+     * Migration: for a {bcrypt} hash, upgradeEncoding(...) returns true. After a successful login
+     * Spring re-hashes the password the user just typed with Argon2id and calls
+     * DatabaseUserDetailsService.updatePassword(...) to store it. No password resets needed.
      */
     @Bean
     PasswordEncoder passwordEncoder() {
-        return PasswordEncoderFactories.createDelegatingPasswordEncoder();
+        Map<String, PasswordEncoder> encoders = new HashMap<>();
+        encoders.put("argon2", new Argon2PasswordEncoder(16, 32, 1, 19456, 2));
+        encoders.put("bcrypt", new BCryptPasswordEncoder()); // to verify existing BCrypt hashes
+        return new DelegatingPasswordEncoder("argon2", encoders); // "argon2" = algorithm for NEW hashes
     }
 
     /**
