@@ -72,7 +72,7 @@ git checkout main           # back to the latest version
 ```
 
 **Folder layout:** up to `v0.2.0-phase2` (and `phase2-side-6b`) the repository held only order-service, directly in
-the root, so run commands there (`./start.sh --skip-tests`). From phase 3 on, order-service lives in `order-service/`
+the root, so run commands there (`./start.sh --skip-tests`). From `phase3-step0` on, order-service lives in `order-service/`
 and the auth-server in `auth-server/`.
 
 | Tag | What it adds | Try | Diff |
@@ -87,6 +87,9 @@ and the auth-server in `auth-server/`.
 | `phase2-step9` | Tests fixed and end-to-end security tests (36 tests) | `./mvnw test` | [step 9](https://github.com/debajdutta/spring-security-order-platform/compare/phase2-step8...phase2-step9) |
 | `v0.2.0-phase2` | Phase 2 complete: Javadoc, README, Postman with Basic Auth | Postman **Security** folder | [polish](https://github.com/debajdutta/spring-security-order-platform/compare/phase2-step9...v0.2.0-phase2) |
 | `phase2-side-6b` | Side track (not merged): BCrypt → Argon2id migration on next login | Log in, watch the hash change | [side track](https://github.com/debajdutta/spring-security-order-platform/compare/phase2-step6...phase2-side-6b) |
+| `phase3-step0` | Restructure: services in their own folders (`order-service/`, `auth-server/` to come), platform README. Moves only, no code changes | `cd order-service && ./start.sh` | [restructure](https://github.com/debajdutta/spring-security-order-platform/compare/v0.2.0-phase2...phase3-step0) |
+| `phase3-step1` | `auth-server` skeleton: Spring Authorization Server on :9000, discovery document, public keys (JWKS), `postman` client | <http://localhost:9000/.well-known/openid-configuration> | [step 3.1](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step0...phase3-step1) |
+| `phase3-step2` | `order-batch` client: Client Credentials flow, first signed JWT | `curl` in [auth-server/README.md](auth-server/README.md); decode the token | [step 3.2](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step1...phase3-step2) |
 
 Notes for older tags:
 - **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
@@ -101,7 +104,8 @@ Notes for older tags:
 - [ ] **Phase 3: Own token issuer** *(in progress)*: an `auth-server` built on Spring Authorization Server issues JWTs for the same users; order-service becomes an OAuth2 resource server
   - [x] Repository split into `order-service/` and `auth-server/`
   - [x] Step 3.1: auth-server skeleton (discovery document, public keys, `postman` client)
-  - [ ] Users and sign-in on the auth-server, roles in the token, order-service as resource server, scopes + roles, service-to-service client
+  - [x] Step 3.2: Client Credentials client `order-batch`, first signed JWT
+  - [ ] Users and sign-in on the auth-server, roles in the token, order-service as resource server, scopes + roles, service-to-service call
 - [ ] **Phase 4: Microsoft Entra ID:** the resource server trusts Entra instead (or as well); users, roles and consent are managed in Entra
 - [ ] *Side track (planned): business rules and data-level access rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer and list filtering by region/team; after phase 3
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)
