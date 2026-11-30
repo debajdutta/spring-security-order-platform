@@ -1,0 +1,109 @@
+# spring-security-order-platform
+
+A learning and portfolio project that shows **Spring Security step by step** on a small order platform:
+from HTTP Basic and database users, to an own OAuth2 / OpenID Connect token issuer, to Microsoft Entra ID.
+Every step is a git tag, so you can check out any point and see exactly what changed.
+
+**Stack:** Java 21 · Spring Boot 4.2 (Spring Framework 7) · Spring Security 7 · Spring Authorization Server · Spring Data JPA / Hibernate · MySQL 8 · Maven
+
+> **Phase 3 in progress (this branch):** [`auth-server`](auth-server/) issues JWTs; order-service will become an
+> OAuth2 resource server that validates them. Until it switches, order-service still uses HTTP Basic.
+
+## Services
+
+| Service | Port | What it does | README |
+|---|---|---|---|
+| **order-service** | 8080 | Orders REST API: CRUD, status lifecycle, search, versioning; role and ownership rules | [order-service/README.md](order-service/README.md) |
+| **auth-server** | 9000 | OAuth2 / OIDC authorization server (Spring Authorization Server): sign-in, JWT access tokens, public keys | [auth-server/README.md](auth-server/README.md) |
+
+Each service is an independent Spring Boot application with its own Maven build (`pom.xml`, `mvnw`).
+
+## Architecture
+
+Today (phase 2), order-service checks passwords itself:
+
+```
+client ──HTTP Basic──▶ order-service ──▶ MySQL (orders, users)
+```
+
+Target of phase 3: the auth-server owns users and passwords; order-service only validates tokens:
+
+```
+client ──1. sign in, get JWT──▶ auth-server (:9000)
+   │                                │ publishes public keys (/oauth2/jwks)
+   └──2. Bearer JWT──▶ order-service (:8080) ──verifies signature, scopes, roles──▶ MySQL (orders)
+```
+
+In phase 4 Microsoft Entra ID takes the auth-server's place (or sits next to it); order-service only changes configuration.
+
+## Quick start
+
+Prerequisites: JDK 21, and for order-service MySQL 8 on `localhost:3306` (Docker is fine).
+
+```bash
+# order-service (http://localhost:8080) - first time: see order-service/README.md for the database setup
+cd order-service
+cp .env.example .env.local      # then edit DB_USERNAME / DB_PASSWORD
+./start.sh                      # runs the tests, then starts the app
+
+# auth-server (http://localhost:9000) - in a second terminal
+cd auth-server
+./mvnw spring-boot:run
+```
+
+Postman: import the files in [`order-service/postman/`](order-service/postman/).
+
+## Repository layout
+
+```
+spring-security-order-platform/
+├── README.md          this file: platform overview, phases, tags, roadmap
+├── order-service/     orders API (Maven project, Postman collection, start.sh)
+└── auth-server/       authorization server (Maven project)
+```
+
+## How to follow along
+
+The project was built in small, tagged steps, so you can check out any point and see exactly what changed.
+
+```bash
+git checkout <tag>          # e.g. git checkout phase2-step5
+git checkout main           # back to the latest version
+```
+
+**Folder layout:** up to `v0.2.0-phase2` (and `phase2-side-6b`) the repository held only order-service, directly in
+the root, so run commands there (`./start.sh --skip-tests`). From phase 3 on, order-service lives in `order-service/`
+and the auth-server in `auth-server/`.
+
+| Tag | What it adds | Try | Diff |
+|---|---|---|---|
+| `v0.1.0-phase1` | REST API: CRUD, status lifecycle, search slice, API versioning, Problem Details, sample data | Any endpoint, no credentials | — |
+| `phase2-step1-3` | Spring Security starter; own stateless filter chain (HTTP Basic, CSRF off, public health); fixed user `dev` / `password` | No credentials → 401; `dev` → 200/201 | [step 1-3](https://github.com/debajdutta/spring-security-order-platform/compare/v0.1.0-phase1...phase2-step1-3) |
+| `phase2-step4` | Users `paige`, `penn`, `ada`, `noah` (in memory) with roles; BCrypt password encoder. Roles not enforced yet | Any user can do everything | [step 4](https://github.com/debajdutta/spring-security-order-platform/compare/phase2-step1-3...phase2-step4) |
+| `phase2-step5` | Role rules per endpoint (READER / WRITER / ADMIN), role hierarchy, deny by default | `paige` POST → 403; `noah` → 403 | [step 5](https://github.com/debajdutta/spring-security-order-platform/compare/phase2-step4...phase2-step5) |
+| `phase2-step6` | Users and roles in the database (`app_users`), `UserDetailsService` backed by JPA, demo-user seeder | Disable a user in SQL → 401 | [step 6](https://github.com/debajdutta/spring-security-order-platform/compare/phase2-step5...phase2-step6) |
+| `phase2-step7` | `createdBy` / `updatedBy` = authenticated user; 401/403 as Problem Details JSON | `penn` creates → `createdBy: penn` | [step 7](https://github.com/debajdutta/spring-security-order-platform/compare/phase2-step6...phase2-step7) |
+| `phase2-step8` | Method security: writers change only the orders they created (`@PreAuthorize`) | `penn` PATCH someone else's order → 403 | [step 8](https://github.com/debajdutta/spring-security-order-platform/compare/phase2-step7...phase2-step8) |
+| `phase2-step9` | Tests fixed and end-to-end security tests (36 tests) | `./mvnw test` | [step 9](https://github.com/debajdutta/spring-security-order-platform/compare/phase2-step8...phase2-step9) |
+| `v0.2.0-phase2` | Phase 2 complete: Javadoc, README, Postman with Basic Auth | Postman **Security** folder | [polish](https://github.com/debajdutta/spring-security-order-platform/compare/phase2-step9...v0.2.0-phase2) |
+| `phase2-side-6b` | Side track (not merged): BCrypt → Argon2id migration on next login | Log in, watch the hash change | [side track](https://github.com/debajdutta/spring-security-order-platform/compare/phase2-step6...phase2-side-6b) |
+
+Notes for older tags:
+- **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
+- **Tests:** from `phase2-step1-3` until `phase2-step9` the existing tests send no credentials and fail with 401; start those steps with `./start.sh --skip-tests`. All tests pass from `phase2-step9` on.
+- **Database between steps:** users are in memory up to step 5 and in MySQL from step 6. After trying `phase2-side-6b`, delete the users (`DELETE FROM app_user_roles; DELETE FROM app_users;`) before going back, since other steps can't read `{argon2}` hashes; they're recreated on the next start.
+
+## Roadmap
+
+- [x] **Phase 1:** REST API, search, versioning, error handling, tests, Postman collection
+- [x] **Phase 2: Spring Security fundamentals:** HTTP Basic, users and roles in the database (BCrypt), per-endpoint authorization with a role hierarchy, method security and an ownership rule, 401/403 as Problem Details
+  - [x] *Side track 6b (optional, done on branch `assignment/6b-argon2`, tag `phase2-side-6b`, **not merged**):* migrate password hashing from BCrypt to Argon2id without password resets: Argon2id becomes the default for new hashes, existing `{bcrypt}` hashes keep working and are re-hashed on each user's next successful login
+- [ ] **Phase 3: Own token issuer** *(in progress)*: an `auth-server` built on Spring Authorization Server issues JWTs for the same users; order-service becomes an OAuth2 resource server
+  - [x] Repository split into `order-service/` and `auth-server/`
+  - [x] Step 3.1: auth-server skeleton (discovery document, public keys, `postman` client)
+  - [ ] Users and sign-in on the auth-server, roles in the token, order-service as resource server, scopes + roles, service-to-service client
+- [ ] **Phase 4: Microsoft Entra ID:** the resource server trusts Entra instead (or as well); users, roles and consent are managed in Entra
+- [ ] *Side track (planned): business rules and data-level access rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer and list filtering by region/team; after phase 3
+- [ ] Database migrations with Flyway (replace `ddl-auto=update`)
+- [ ] OpenAPI documentation
+- [ ] Containers (docker-compose for both services and MySQL) and a CI pipeline
