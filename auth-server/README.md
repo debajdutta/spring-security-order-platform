@@ -25,6 +25,26 @@ cd auth-server
 The signing key is generated at startup and kept in memory, so it changes on every restart and
 tokens issued before a restart become invalid. Fine for development; a real server loads a persistent key.
 
+## Users
+
+Users sign in here (form login at <http://localhost:9000/login>); the APIs never see their passwords.
+Held in memory for now (`security/UsersConfig`), password `password` (override with `APP_USER_PASSWORD`):
+
+| User | Role | Meaning for order-service |
+|---|---|---|
+| `paige` | READER | read orders |
+| `penn` | WRITER | create orders, change his own |
+| `ada` | ADMIN | everything |
+| `noah` | *(none)* | can sign in, but is allowed nothing |
+
+The auth-server decides which roles a user **has**; order-service decides what a role may **do**.
+Roles are not in tokens yet (a later step). Until order-service switches to tokens, it still has its own
+copy of these users for HTTP Basic.
+
+Unlike order-service, the auth-server uses a **session** and keeps **CSRF protection on**: the login form is a
+browser page with a session cookie. The session is also what makes single sign-on work: once signed in, the next
+authorization request doesn't ask for the password again.
+
 ## Registered clients
 
 | Client | Type | Flow | Scopes |
@@ -63,8 +83,22 @@ the id of the key in `/oauth2/jwks` that signed it. The **claims** include:
 Things to try: a wrong secret → `401 invalid_client`; `scope=orders.write` → `400 invalid_scope`
 (the client isn't registered for it).
 
+## Try it: sign in and get an authorization code (first half of the Authorization Code flow)
+
+Open this URL in a browser (it's what Postman sends; the PKCE challenge is the example from RFC 7636):
+
+```
+http://localhost:9000/oauth2/authorize?response_type=code&client_id=postman&scope=openid%20orders.read&redirect_uri=https://oauth.pstmn.io/v1/callback&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256
+```
+
+1. Not signed in yet → you are sent to the **login page**. Sign in as `paige` / `password`.
+2. The browser is redirected to `https://oauth.pstmn.io/v1/callback?code=...`: that one-time **code** is what Postman
+   exchanges, with the PKCE verifier, for tokens (next step).
+3. Open the URL again: no login this time (session = single sign-on), you get a new code straight away.
+
 ## Status
 
 - [x] Step 3.1: server skeleton, discovery document, public keys, `postman` client
 - [x] Step 3.2: `order-batch` client, Client Credentials flow, first real token
-- [ ] Users and sign-in page, roles in the token
+- [x] Step 3.3: users (in memory) and sign-in page; authorization codes for `postman`
+- [ ] Tokens for users via Postman (Authorization Code + PKCE), roles in the token, users in a database
