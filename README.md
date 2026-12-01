@@ -6,8 +6,9 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 
 **Stack:** Java 21 · Spring Boot 4.2 (Spring Framework 7) · Spring Security 7 · Spring Authorization Server · Spring Data JPA / Hibernate · MySQL 8 · Maven
 
-> **Phase 3 in progress (this branch):** [`auth-server`](auth-server/) issues JWTs; order-service will become an
-> OAuth2 resource server that validates them. Until it switches, order-service still uses HTTP Basic.
+> **Phase 3 in progress (this branch):** [`auth-server`](auth-server/) issues JWTs, and order-service is now an
+> OAuth2 resource server that accepts them (no more HTTP Basic). Still to come: scopes + roles together, a
+> service-to-service call, and the audience (`aud`) check.
 
 ## Services
 
@@ -20,18 +21,18 @@ Each service is an independent Spring Boot application with its own Maven build 
 
 ## Architecture
 
-Today (phase 2), order-service checks passwords itself:
+Phase 2 (tags up to `v0.2.0-phase2`): order-service checked passwords itself:
 
 ```
 client ──HTTP Basic──▶ order-service ──▶ MySQL (orders, users)
 ```
 
-Target of phase 3: the auth-server owns users and passwords; order-service only validates tokens:
+Phase 3 (now): the auth-server owns users and passwords; order-service only validates tokens:
 
 ```
 client ──1. sign in, get JWT──▶ auth-server (:9000)
    │                                │ publishes public keys (/oauth2/jwks)
-   └──2. Bearer JWT──▶ order-service (:8080) ──verifies signature, scopes, roles──▶ MySQL (orders)
+   └──2. Bearer JWT──▶ order-service (:8080) ──verifies signature, issuer, expiry; checks roles──▶ MySQL (orders)
 ```
 
 In phase 4 Microsoft Entra ID takes the auth-server's place (or sits next to it); order-service only changes configuration.
@@ -41,17 +42,17 @@ In phase 4 Microsoft Entra ID takes the auth-server's place (or sits next to it)
 Prerequisites: JDK 21, and for order-service MySQL 8 on `localhost:3306` (Docker is fine).
 
 ```bash
-# order-service (http://localhost:8080) - first time: see order-service/README.md for the database setup
+# 1. auth-server (http://localhost:9000): issues the tokens - start it first
+cd auth-server
+./mvnw spring-boot:run
+
+# 2. order-service (http://localhost:8080), in a second terminal - first time: see order-service/README.md for the database setup
 cd order-service
 cp .env.example .env.local      # then edit DB_USERNAME / DB_PASSWORD
 ./start.sh                      # runs the tests, then starts the app
-
-# auth-server (http://localhost:9000) - in a second terminal
-cd auth-server
-./mvnw spring-boot:run
 ```
 
-Postman: import the files in [`order-service/postman/`](order-service/postman/) (HTTP Basic) and [`auth-server/postman/`](auth-server/postman/) (tokens).
+Postman: import the files in [`order-service/postman/`](order-service/postman/) (the API, with a token per user) and [`auth-server/postman/`](auth-server/postman/) (tokens, UserInfo, client credentials). Demo users: `paige`, `penn`, `ada`, `noah`, password `password`.
 
 ## Repository layout
 
@@ -93,6 +94,7 @@ and the auth-server in `auth-server/`.
 | `phase3-step3` | Users move to the auth-server (in memory, BCrypt) with a login page; a signed-in user gets an authorization code for `postman` | Authorize URL in [auth-server/README.md](auth-server/README.md), sign in as `paige` | [step 3.3](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step2...phase3-step3) |
 | `phase3-step4` | Postman gets a user token (Authorization Code + PKCE) and calls `/userinfo`; tests for the full code flow (wrong verifier, one-time code) | `auth-server/postman`: Get New Access Token, sign in as `paige` | [step 3.4](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step3...phase3-step4) |
 | `phase3-step5` | The user's roles in the access token (`roles` claim) via an `OAuth2TokenCustomizer`; not in ID tokens or client tokens | New Postman token, decode at jwt.io: `"roles": ["READER"]` | [step 3.5](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step4...phase3-step5) |
+| `phase3-step6` | order-service becomes an OAuth2 resource server: accepts auth-server tokens (signature, issuer, expiry), roles from the token, HTTP Basic and its own users removed; Postman with a token per user | Postman: token as `paige` → GET 200, POST 403; no token → 401 | [step 3.6](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step5...phase3-step6) |
 
 Notes for older tags:
 - **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
@@ -111,7 +113,10 @@ Notes for older tags:
   - [x] Step 3.3: users and sign-in page on the auth-server (in memory)
   - [x] Step 3.4: Postman token for a user (Authorization Code + PKCE), `/userinfo`
   - [x] Step 3.5: roles in the access token
-  - [ ] order-service as resource server, scopes + roles, service-to-service call, users in a database
+  - [x] Step 3.6: order-service as OAuth2 resource server (tokens instead of HTTP Basic)
+  - [ ] Scopes + roles together, service-to-service call
+  - [ ] **Audience (`aud`) check**: the auth-server adds `order-service` to the token's audience and order-service accepts only tokens meant for it (today any valid token from the issuer is accepted, whichever client or API it was issued for)
+  - [ ] Users, clients and authorizations in a database; persistent signing key
 - [ ] **Phase 4: Microsoft Entra ID:** the resource server trusts Entra instead (or as well); users, roles and consent are managed in Entra
 - [ ] *Side track (planned): business rules and data-level access rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer and list filtering by region/team; after phase 3
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)

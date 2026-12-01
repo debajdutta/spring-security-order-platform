@@ -14,9 +14,8 @@ fi
 : "${DB_USERNAME:?DB_USERNAME not set - add it to .env.local}"
 : "${DB_PASSWORD:?DB_PASSWORD not set - add it to .env.local}"
 
-# Password given to the demo users paige, penn, ada and noah when they are first created in the
-# database. Local development only: override it in .env.local with APP_USER_PASSWORD='...'.
-export APP_USER_PASSWORD="${APP_USER_PASSWORD:-password}"
+# Users sign in at the authorization server (auth-server, http://localhost:9000 by default;
+# override with AUTH_ISSUER_URI). Start it before calling the API with a token.
 
 # Stop a previous run of this app still holding the port (only if it is a Java process).
 PORT="${SERVER_PORT:-8080}"

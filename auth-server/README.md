@@ -133,7 +133,7 @@ issues refresh tokens only to clients that authenticate. When the access token e
 session usually skips the login page.
 
 The **Client token** folder runs the Client Credentials flow for `order-batch` (and its two error cases).
-order-service doesn't accept these tokens yet; that's step 3.6.
+order-service accepts the user tokens from step 3.6 on: use the order-service Postman collection.
 
 ## Status
 

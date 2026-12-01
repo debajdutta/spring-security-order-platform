@@ -26,6 +26,6 @@ public class SecurityContextActorProvider implements CurrentActorProvider {
             // No user: work not triggered by a request (e.g. startup seeders)
             return "system";
         }
-        return auth.getName(); // the username, e.g. "penn"
+        return auth.getName(); // the token's subject ("sub"), e.g. "penn"
     }
 }

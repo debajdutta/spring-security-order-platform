@@ -1,16 +1,16 @@
 {
   "info": {
-    "name": "order-service v1 (Spring Security: HTTP Basic)",
-    "description": "All requests use HTTP Basic with the environment's {{username}} / {{password}} (default ada = ADMIN), except where a request sets its own auth. Run the 'Security' folder top to bottom: it shows each demo user's allowed and forbidden calls (paige READER, penn WRITER, ada ADMIN, noah no role), including the ownership rule.",
+    "name": "order-service v1 (Spring Security: OAuth2 resource server, JWT)",
+    "description": "Requests send an access token from the auth-server (Authorization: Bearer). Start auth-server (:9000) and order-service (:8080).\n\nCollection token: open the collection's Authorization tab → Get New Access Token → sign in as **ada** / password (ADMIN, so every folder works) → Use Token.\n\nThe **Security** folder has a subfolder per user, each with its own token: get the token in that subfolder's Authorization tab, signing in as that user. To switch user, sign out first at http://localhost:9000/logout (the auth-server remembers the last sign-in). Run the subfolders top to bottom.\n\nIf the browser stops at 'Your call is authenticated', allow pop-ups for oauth.pstmn.io.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
       "name": "Security",
-      "description": "Run top to bottom. Each request sets its own user; password from the environment.",
+      "description": "Each user's allowed and forbidden calls, with real tokens from the auth-server. Subfolders top to bottom; each has its own OAuth 2.0 token (sign in as that user). Switching user: http://localhost:9000/logout first.",
       "item": [
         {
-          "name": "401 - no credentials",
+          "name": "401 - no token",
           "request": {
             "method": "GET",
             "header": [],
@@ -36,125 +36,26 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
-                  "pm.test(\"Basic challenge\", () => pm.expect(pm.response.headers.get(\"WWW-Authenticate\")).to.include(\"Basic\"));"
+                  "pm.test(\"Bearer challenge\", () => pm.expect(pm.response.headers.get(\"WWW-Authenticate\")).to.include(\"Bearer\"));"
                 ]
               }
             }
           ]
         },
         {
-          "name": "401 - wrong password (penn)",
+          "name": "401 - invalid token",
           "request": {
+            "auth": {
+              "type": "noauth"
+            },
             "method": "GET",
-            "header": [],
-            "auth": {
-              "type": "basic",
-              "basic": [
-                {
-                  "key": "username",
-                  "value": "penn",
-                  "type": "string"
-                },
-                {
-                  "key": "password",
-                  "value": "wrong",
-                  "type": "string"
-                }
-              ]
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/orders",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "orders"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "paige (READER) can list",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "auth": {
-              "type": "basic",
-              "basic": [
-                {
-                  "key": "username",
-                  "value": "paige",
-                  "type": "string"
-                },
-                {
-                  "key": "password",
-                  "value": "{{password}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/orders?size=5",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "orders"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "paige (READER) cannot create -> 403",
-          "request": {
-            "method": "POST",
             "header": [
               {
-                "key": "Content-Type",
-                "value": "application/json"
+                "key": "Authorization",
+                "value": "Bearer not-a-valid-token",
+                "type": "text"
               }
             ],
-            "auth": {
-              "type": "basic",
-              "basic": [
-                {
-                  "key": "username",
-                  "value": "paige",
-                  "type": "string"
-                },
-                {
-                  "key": "password",
-                  "value": "{{password}}",
-                  "type": "string"
-                }
-              ]
-            },
             "url": {
               "raw": "{{baseUrl}}/api/v1/orders",
               "host": [
@@ -166,10 +67,7 @@
                 "orders"
               ]
             },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
-            }
+            "description": "A token that fails verification (here: not even a JWT). Expect 401 with WWW-Authenticate: Bearer error=\"invalid_token\"."
           },
           "event": [
             {
@@ -177,506 +75,778 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                  "pm.test('401 invalid_token', () => { pm.response.to.have.status(401); pm.expect(pm.response.headers.get('WWW-Authenticate')).to.include('invalid_token'); });"
                 ]
               }
             }
           ]
         },
         {
-          "name": "noah (no role) -> 403",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "auth": {
-              "type": "basic",
-              "basic": [
-                {
-                  "key": "username",
-                  "value": "noah",
-                  "type": "string"
-                },
-                {
-                  "key": "password",
-                  "value": "{{password}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/orders",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "orders"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "paige cannot see actuator details -> 403",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "auth": {
-              "type": "basic",
-              "basic": [
-                {
-                  "key": "username",
-                  "value": "paige",
-                  "type": "string"
-                },
-                {
-                  "key": "password",
-                  "value": "{{password}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "url": {
-              "raw": "{{baseUrl}}/actuator/info",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "actuator",
-                "info"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "ada creates an order (adaOrderId)",
-          "request": {
-            "method": "POST",
-            "header": [
+          "name": "as paige (READER)",
+          "description": "paige can read, not write, not see actuator details. Her token may contain the orders.write scope (Postman may write), but her role decides.\n\nGet this folder's token: folder → Authorization → Get New Access Token → sign in as the user above (sign out first at http://localhost:9000/logout if another user is signed in) → Use Token.",
+          "auth": {
+            "type": "oauth2",
+            "oauth2": [
               {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "auth": {
-              "type": "basic",
-              "basic": [
-                {
-                  "key": "username",
-                  "value": "ada",
-                  "type": "string"
-                },
-                {
-                  "key": "password",
-                  "value": "{{password}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/orders",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "orders"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
-                  "pm.collectionVariables.set(\"adaOrderId\", pm.response.json().id);"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "penn (WRITER) creates an order (pennOrderId)",
-          "request": {
-            "method": "POST",
-            "header": [
+                "key": "tokenName",
+                "value": "paige (READER)",
+                "type": "string"
+              },
               {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "auth": {
-              "type": "basic",
-              "basic": [
-                {
-                  "key": "username",
-                  "value": "penn",
-                  "type": "string"
-                },
-                {
-                  "key": "password",
-                  "value": "{{password}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/orders",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "orders"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
-                  "pm.collectionVariables.set(\"pennOrderId\", pm.response.json().id);",
-                  "pm.test(\"createdBy is penn\", () => pm.expect(pm.response.json().createdBy).to.eql(\"penn\"));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "penn changes status of his own order -> 200",
-          "request": {
-            "method": "PATCH",
-            "header": [
+                "key": "grant_type",
+                "value": "authorization_code_with_pkce",
+                "type": "string"
+              },
               {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "auth": {
-              "type": "basic",
-              "basic": [
-                {
-                  "key": "username",
-                  "value": "penn",
-                  "type": "string"
-                },
-                {
-                  "key": "password",
-                  "value": "{{password}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/orders/{{pennOrderId}}/status",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "orders",
-                "{{pennOrderId}}",
-                "status"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"CONFIRMED\"\n}"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "penn cannot change ada's order -> 403 (ownership)",
-          "request": {
-            "method": "PATCH",
-            "header": [
+                "key": "authUrl",
+                "value": "{{authServer}}/oauth2/authorize",
+                "type": "string"
+              },
               {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "auth": {
-              "type": "basic",
-              "basic": [
-                {
-                  "key": "username",
-                  "value": "penn",
-                  "type": "string"
-                },
-                {
-                  "key": "password",
-                  "value": "{{password}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/orders/{{adaOrderId}}/status",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "orders",
-                "{{adaOrderId}}",
-                "status"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"CONFIRMED\"\n}"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "penn cannot delete -> 403",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "auth": {
-              "type": "basic",
-              "basic": [
-                {
-                  "key": "username",
-                  "value": "penn",
-                  "type": "string"
-                },
-                {
-                  "key": "password",
-                  "value": "{{password}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/orders/{{pennOrderId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "orders",
-                "{{pennOrderId}}"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "ada (ADMIN) changes penn's order -> 200",
-          "request": {
-            "method": "PATCH",
-            "header": [
+                "key": "accessTokenUrl",
+                "value": "{{authServer}}/oauth2/token",
+                "type": "string"
+              },
               {
-                "key": "Content-Type",
-                "value": "application/json"
+                "key": "clientId",
+                "value": "postman",
+                "type": "string"
+              },
+              {
+                "key": "scope",
+                "value": "openid profile orders.read orders.write",
+                "type": "string"
+              },
+              {
+                "key": "redirect_uri",
+                "value": "https://oauth.pstmn.io/v1/callback",
+                "type": "string"
+              },
+              {
+                "key": "useBrowser",
+                "value": true,
+                "type": "boolean"
+              },
+              {
+                "key": "challengeAlgorithm",
+                "value": "S256",
+                "type": "string"
+              },
+              {
+                "key": "state",
+                "value": "{{$randomUUID}}",
+                "type": "string"
+              },
+              {
+                "key": "client_authentication",
+                "value": "body",
+                "type": "string"
+              },
+              {
+                "key": "addTokenTo",
+                "value": "header",
+                "type": "string"
               }
-            ],
-            "auth": {
-              "type": "basic",
-              "basic": [
+            ]
+          },
+          "item": [
+            {
+              "name": "paige (READER) can list",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders?size=5",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                }
+              },
+              "event": [
                 {
-                  "key": "username",
-                  "value": "ada",
-                  "type": "string"
-                },
-                {
-                  "key": "password",
-                  "value": "{{password}}",
-                  "type": "string"
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
                 }
               ]
             },
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/orders/{{pennOrderId}}/status",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "orders",
-                "{{pennOrderId}}",
-                "status"
+            {
+              "name": "paige (READER) cannot create -> 403",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
               ]
             },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"SHIPPED\"\n}"
-            }
-          },
-          "event": [
             {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"updatedBy is ada\", () => pm.expect(pm.response.json().updatedBy).to.eql(\"ada\"));"
-                ]
-              }
+              "name": "paige cannot see actuator details -> 403",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/actuator/info",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "actuator",
+                    "info"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ]
             }
           ]
         },
         {
-          "name": "ada deletes penn's order -> 204",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "auth": {
-              "type": "basic",
-              "basic": [
+          "name": "as noah (no role)",
+          "description": "noah signs in fine, but his token has no roles: every order request is 403.\n\nGet this folder's token: folder → Authorization → Get New Access Token → sign in as the user above (sign out first at http://localhost:9000/logout if another user is signed in) → Use Token.",
+          "auth": {
+            "type": "oauth2",
+            "oauth2": [
+              {
+                "key": "tokenName",
+                "value": "noah (no role)",
+                "type": "string"
+              },
+              {
+                "key": "grant_type",
+                "value": "authorization_code_with_pkce",
+                "type": "string"
+              },
+              {
+                "key": "authUrl",
+                "value": "{{authServer}}/oauth2/authorize",
+                "type": "string"
+              },
+              {
+                "key": "accessTokenUrl",
+                "value": "{{authServer}}/oauth2/token",
+                "type": "string"
+              },
+              {
+                "key": "clientId",
+                "value": "postman",
+                "type": "string"
+              },
+              {
+                "key": "scope",
+                "value": "openid profile orders.read orders.write",
+                "type": "string"
+              },
+              {
+                "key": "redirect_uri",
+                "value": "https://oauth.pstmn.io/v1/callback",
+                "type": "string"
+              },
+              {
+                "key": "useBrowser",
+                "value": true,
+                "type": "boolean"
+              },
+              {
+                "key": "challengeAlgorithm",
+                "value": "S256",
+                "type": "string"
+              },
+              {
+                "key": "state",
+                "value": "{{$randomUUID}}",
+                "type": "string"
+              },
+              {
+                "key": "client_authentication",
+                "value": "body",
+                "type": "string"
+              },
+              {
+                "key": "addTokenTo",
+                "value": "header",
+                "type": "string"
+              }
+            ]
+          },
+          "item": [
+            {
+              "name": "noah (no role) -> 403",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                }
+              },
+              "event": [
                 {
-                  "key": "username",
-                  "value": "ada",
-                  "type": "string"
-                },
-                {
-                  "key": "password",
-                  "value": "{{password}}",
-                  "type": "string"
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                    ]
+                  }
                 }
               ]
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/orders/{{pennOrderId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "orders",
-                "{{pennOrderId}}"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
-                ]
-              }
             }
           ]
         },
         {
-          "name": "ada deletes her order -> 204 (cleanup)",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "auth": {
-              "type": "basic",
-              "basic": [
-                {
-                  "key": "username",
-                  "value": "ada",
-                  "type": "string"
+          "name": "as ada (ADMIN) - setup",
+          "description": "ada creates an order, so penn has someone else's order to try (sets adaOrderId). Can reuse the collection's ada token.\n\nGet this folder's token: folder → Authorization → Get New Access Token → sign in as the user above (sign out first at http://localhost:9000/logout if another user is signed in) → Use Token.",
+          "auth": {
+            "type": "oauth2",
+            "oauth2": [
+              {
+                "key": "tokenName",
+                "value": "ada (ADMIN)",
+                "type": "string"
+              },
+              {
+                "key": "grant_type",
+                "value": "authorization_code_with_pkce",
+                "type": "string"
+              },
+              {
+                "key": "authUrl",
+                "value": "{{authServer}}/oauth2/authorize",
+                "type": "string"
+              },
+              {
+                "key": "accessTokenUrl",
+                "value": "{{authServer}}/oauth2/token",
+                "type": "string"
+              },
+              {
+                "key": "clientId",
+                "value": "postman",
+                "type": "string"
+              },
+              {
+                "key": "scope",
+                "value": "openid profile orders.read orders.write",
+                "type": "string"
+              },
+              {
+                "key": "redirect_uri",
+                "value": "https://oauth.pstmn.io/v1/callback",
+                "type": "string"
+              },
+              {
+                "key": "useBrowser",
+                "value": true,
+                "type": "boolean"
+              },
+              {
+                "key": "challengeAlgorithm",
+                "value": "S256",
+                "type": "string"
+              },
+              {
+                "key": "state",
+                "value": "{{$randomUUID}}",
+                "type": "string"
+              },
+              {
+                "key": "client_authentication",
+                "value": "body",
+                "type": "string"
+              },
+              {
+                "key": "addTokenTo",
+                "value": "header",
+                "type": "string"
+              }
+            ]
+          },
+          "item": [
+            {
+              "name": "ada creates an order (adaOrderId)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
                 },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
+                }
+              },
+              "event": [
                 {
-                  "key": "password",
-                  "value": "{{password}}",
-                  "type": "string"
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                      "pm.collectionVariables.set(\"adaOrderId\", pm.response.json().id);"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "as penn (WRITER)",
+          "description": "penn creates an order (createdBy = penn, the token's subject), may change his own order, not ada's (ownership rule), and can't delete.\n\nGet this folder's token: folder → Authorization → Get New Access Token → sign in as the user above (sign out first at http://localhost:9000/logout if another user is signed in) → Use Token.",
+          "auth": {
+            "type": "oauth2",
+            "oauth2": [
+              {
+                "key": "tokenName",
+                "value": "penn (WRITER)",
+                "type": "string"
+              },
+              {
+                "key": "grant_type",
+                "value": "authorization_code_with_pkce",
+                "type": "string"
+              },
+              {
+                "key": "authUrl",
+                "value": "{{authServer}}/oauth2/authorize",
+                "type": "string"
+              },
+              {
+                "key": "accessTokenUrl",
+                "value": "{{authServer}}/oauth2/token",
+                "type": "string"
+              },
+              {
+                "key": "clientId",
+                "value": "postman",
+                "type": "string"
+              },
+              {
+                "key": "scope",
+                "value": "openid profile orders.read orders.write",
+                "type": "string"
+              },
+              {
+                "key": "redirect_uri",
+                "value": "https://oauth.pstmn.io/v1/callback",
+                "type": "string"
+              },
+              {
+                "key": "useBrowser",
+                "value": true,
+                "type": "boolean"
+              },
+              {
+                "key": "challengeAlgorithm",
+                "value": "S256",
+                "type": "string"
+              },
+              {
+                "key": "state",
+                "value": "{{$randomUUID}}",
+                "type": "string"
+              },
+              {
+                "key": "client_authentication",
+                "value": "body",
+                "type": "string"
+              },
+              {
+                "key": "addTokenTo",
+                "value": "header",
+                "type": "string"
+              }
+            ]
+          },
+          "item": [
+            {
+              "name": "penn (WRITER) creates an order (pennOrderId)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                      "pm.collectionVariables.set(\"pennOrderId\", pm.response.json().id);",
+                      "pm.test(\"createdBy is penn\", () => pm.expect(pm.response.json().createdBy).to.eql(\"penn\"));"
+                    ]
+                  }
                 }
               ]
             },
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/orders/{{adaOrderId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "orders",
-                "{{adaOrderId}}"
+            {
+              "name": "penn changes status of his own order -> 200",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{pennOrderId}}/status",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{pennOrderId}}",
+                    "status"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"CONFIRMED\"\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "penn cannot change ada's order -> 403 (ownership)",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{adaOrderId}}/status",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{adaOrderId}}",
+                    "status"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"CONFIRMED\"\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "penn cannot delete -> 403",
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{pennOrderId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{pennOrderId}}"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
               ]
             }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
-                ]
+          ]
+        },
+        {
+          "name": "as ada (ADMIN)",
+          "description": "ada may change any order and delete.\n\nGet this folder's token: folder → Authorization → Get New Access Token → sign in as the user above (sign out first at http://localhost:9000/logout if another user is signed in) → Use Token.",
+          "auth": {
+            "type": "oauth2",
+            "oauth2": [
+              {
+                "key": "tokenName",
+                "value": "ada (ADMIN)",
+                "type": "string"
+              },
+              {
+                "key": "grant_type",
+                "value": "authorization_code_with_pkce",
+                "type": "string"
+              },
+              {
+                "key": "authUrl",
+                "value": "{{authServer}}/oauth2/authorize",
+                "type": "string"
+              },
+              {
+                "key": "accessTokenUrl",
+                "value": "{{authServer}}/oauth2/token",
+                "type": "string"
+              },
+              {
+                "key": "clientId",
+                "value": "postman",
+                "type": "string"
+              },
+              {
+                "key": "scope",
+                "value": "openid profile orders.read orders.write",
+                "type": "string"
+              },
+              {
+                "key": "redirect_uri",
+                "value": "https://oauth.pstmn.io/v1/callback",
+                "type": "string"
+              },
+              {
+                "key": "useBrowser",
+                "value": true,
+                "type": "boolean"
+              },
+              {
+                "key": "challengeAlgorithm",
+                "value": "S256",
+                "type": "string"
+              },
+              {
+                "key": "state",
+                "value": "{{$randomUUID}}",
+                "type": "string"
+              },
+              {
+                "key": "client_authentication",
+                "value": "body",
+                "type": "string"
+              },
+              {
+                "key": "addTokenTo",
+                "value": "header",
+                "type": "string"
               }
+            ]
+          },
+          "item": [
+            {
+              "name": "ada (ADMIN) changes penn's order -> 200",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{pennOrderId}}/status",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{pennOrderId}}",
+                    "status"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"SHIPPED\"\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"updatedBy is ada\", () => pm.expect(pm.response.json().updatedBy).to.eql(\"ada\"));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ada deletes penn's order -> 204",
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{pennOrderId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{pennOrderId}}"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ada deletes her order -> 204 (cleanup)",
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{adaOrderId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{adaOrderId}}"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                    ]
+                  }
+                }
+              ]
             }
           ]
         }
@@ -1755,16 +1925,66 @@
     }
   ],
   "auth": {
-    "type": "basic",
-    "basic": [
+    "type": "oauth2",
+    "oauth2": [
       {
-        "key": "username",
-        "value": "{{username}}",
+        "key": "tokenName",
+        "value": "ada (ADMIN)",
         "type": "string"
       },
       {
-        "key": "password",
-        "value": "{{password}}",
+        "key": "grant_type",
+        "value": "authorization_code_with_pkce",
+        "type": "string"
+      },
+      {
+        "key": "authUrl",
+        "value": "{{authServer}}/oauth2/authorize",
+        "type": "string"
+      },
+      {
+        "key": "accessTokenUrl",
+        "value": "{{authServer}}/oauth2/token",
+        "type": "string"
+      },
+      {
+        "key": "clientId",
+        "value": "postman",
+        "type": "string"
+      },
+      {
+        "key": "scope",
+        "value": "openid profile orders.read orders.write",
+        "type": "string"
+      },
+      {
+        "key": "redirect_uri",
+        "value": "https://oauth.pstmn.io/v1/callback",
+        "type": "string"
+      },
+      {
+        "key": "useBrowser",
+        "value": true,
+        "type": "boolean"
+      },
+      {
+        "key": "challengeAlgorithm",
+        "value": "S256",
+        "type": "string"
+      },
+      {
+        "key": "state",
+        "value": "{{$randomUUID}}",
+        "type": "string"
+      },
+      {
+        "key": "client_authentication",
+        "value": "body",
+        "type": "string"
+      },
+      {
+        "key": "addTokenTo",
+        "value": "header",
         "type": "string"
       }
     ]

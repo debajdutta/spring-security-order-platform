@@ -2,9 +2,10 @@
 
 The orders REST API of [**spring-security-order-platform**](../README.md), a learning and portfolio
 project built in phases. This service holds the business features (orders, status lifecycle, search)
-and is secured with Spring Security: HTTP Basic, users and roles in the database, and method-level
-ownership rules (phase 2). Phase 3 turns it into an OAuth2 resource server that accepts JWTs from
-[`auth-server`](../auth-server/); until then it uses HTTP Basic as described below.
+and is secured with Spring Security as an **OAuth2 resource server**: it accepts signed JWT access tokens
+from [`auth-server`](../auth-server/), checks the user's roles from the token, and keeps method-level
+ownership rules. It stores no users or passwords. (Phase 2 used HTTP Basic with users in the database:
+see the tags up to `v0.2.0-phase2`.)
 
 See the [root README](../README.md) for the platform overview, the phases, tags and the roadmap.
 
@@ -12,7 +13,7 @@ See the [root README](../README.md) for the platform overview, the phases, tags 
 
 ## Features
 
-- **Secured with Spring Security:** HTTP Basic, users and roles stored in the database (BCrypt hashes), per-endpoint role rules with a role hierarchy, and a method-level **ownership rule** (writers change only their own orders)
+- **Secured with Spring Security (OAuth2 resource server):** JWT access tokens from the auth-server, verified with its public keys; roles from the token's `roles` claim; per-endpoint role rules with a role hierarchy, and a method-level **ownership rule** (writers change only their own orders)
 - CRUD API for orders with a **status lifecycle** enforced in the domain (`CREATED → CONFIRMED → SHIPPED → DELIVERED`, or `→ CANCELLED`)
 - **Search endpoint** with its own API vocabulary, explicit request/response mapping and a hand-written JPQL query
 - **API versioning** in the URL (`/api/v1/...`) using Spring Framework 7's built-in support
@@ -20,11 +21,11 @@ See the [root README](../README.md) for the platform overview, the phases, tags 
 - **Optimistic locking** (`@Version`) so concurrent updates can't silently overwrite each other
 - **Actuator** endpoints for health (including DB), info, metrics and mappings
 - **100 sample orders** generated on startup for realistic testing
-- **36 integration tests** against an in-memory database (business rules, search, and the full access policy with real users and HTTP Basic), plus a Postman collection
+- **Integration tests** against an in-memory database (business rules, search, and the full access policy with tokens), plus a Postman collection
 
 ## Quick start
 
-Prerequisites: JDK 21, and MySQL 8 reachable on `localhost:3306` (Docker is fine).
+Prerequisites: JDK 21, MySQL 8 reachable on `localhost:3306` (Docker is fine), and the [auth-server](../auth-server/) running on port 9000 (it issues the tokens).
 
 ```bash
 # 1. Create the database (once). Run in your MySQL container/client as root:
@@ -41,21 +42,33 @@ cp .env.example .env.local      # then edit DB_USERNAME / DB_PASSWORD
 ./start.sh                      # or: ./start.sh --skip-tests
 ```
 
-Tables are created automatically, the orders table is topped up to 100 sample orders, and four demo users are created
-on first start (see [Security](#security)). Every API call needs HTTP Basic credentials, e.g. `ada` / `password`.
+Tables are created automatically and the orders table is topped up to 100 sample orders. Every API call needs an access
+token from the auth-server (see [Security](#security)); users sign in there.
 
 Check it is up: <http://localhost:8080/actuator/health> should report `"status":"UP"` with the database `UP`.
 
-**Postman:** import both files in [`postman/`](postman/), select the **order-service local** environment and run the collection.
-Requests use Basic Auth with the environment's `username` / `password` (default `ada`, the admin); the **Security** folder
-shows each user's allowed and forbidden calls.
+**Postman:** import both files in [`postman/`](postman/) and select the **order-service local** environment. The collection uses
+OAuth 2.0: in its **Authorization** tab click **Get New Access Token**, sign in as `ada` / `password`, then **Use Token**.
+The **Security** folder has a subfolder per user (paige, noah, penn, ada), each with its own token; to switch user, sign out
+at <http://localhost:9000/logout> first. If the browser stops at "Your call is authenticated", allow pop-ups for `oauth.pstmn.io`.
 
 ## Security
 
-Spring Security protects every endpoint. The API is **stateless**: no session, the client sends HTTP Basic
-credentials on every request (CSRF protection is therefore off).
+order-service is an OAuth2 **resource server**: it never sees passwords. Users sign in at the
+[auth-server](../auth-server/), which issues a signed JWT access token; every request carries it as
+`Authorization: Bearer <token>`. The API is **stateless** (no session, CSRF protection off).
 
-**Demo users** (created on startup if missing; password `password`, or `APP_USER_PASSWORD`):
+**How a token is checked** (Spring Security, configured by `spring.security.oauth2.resourceserver.jwt.issuer-uri`):
+1. On the first request, read the issuer's discovery document and download its public keys (JWKS).
+2. Verify the token's signature with the key named by its `kid`, then the issuer (`iss`) and expiry (`exp`).
+3. Build the user: name = the token's `sub` (e.g. `penn`, recorded as `createdBy`), authorities from `security/TokenAuthorities`:
+   `roles: ["WRITER"]` → `ROLE_WRITER`, `scope` → `SCOPE_orders.read`, ...
+4. Apply the access rules below.
+
+Not checked yet: the **audience** (`aud`), see the [roadmap](../README.md#roadmap). Scopes are in the token but not
+enforced yet; access depends on the role.
+
+**Demo users** (defined in the auth-server; password `password`):
 
 | User | Role | Can |
 |---|---|---|
@@ -79,11 +92,15 @@ credentials on every request (CSRF protection is therefore off).
 The ownership rule is method-level: `@PreAuthorize("hasRole('ADMIN') or @orderAccess.isCreator(#id, authentication)")`
 on `OrderService`, because it needs the order's data.
 
-**Responses:** no or wrong credentials, or a disabled account → **401** (with `WWW-Authenticate: Basic`); a known user
-without permission → **403**. Both use the same Problem Details JSON as other errors. `createdBy` / `updatedBy`
-record the authenticated username.
+**Responses:** no token, or an invalid or expired one → **401** with `WWW-Authenticate: Bearer` (plus `error="invalid_token"`
+when a token was rejected); a valid token whose role doesn't allow the call → **403**. Both use the same Problem Details
+JSON as other errors.
 
-Users live in tables `app_users` / `app_user_roles`; changing a role or `enabled` in the database takes effect on the next request.
+Roles are taken from the token, so a role change at the auth-server applies with the user's next token (tokens live
+5 minutes). After an auth-server restart its signing key changes and older tokens get 401: get a new one.
+
+Upgrading from phase 2: the old user tables are no longer used. To remove them from MySQL:
+`DROP TABLE app_user_roles; DROP TABLE app_users;`
 
 ## API
 
@@ -163,8 +180,7 @@ io.github.debajdutta.orderservice
 ├── common
 │   ├── exception/    Exceptions + GlobalExceptionHandler (Problem Details)
 │   └── web/          PageResponse, CurrentActorProvider
-├── security/         SecurityConfig (rules), Roles, OrderAccess (ownership), actor, 401/403 handlers
-│   └── user/         AppUser entity, repository, DatabaseUserDetailsService, DemoUserSeeder
+├── security/         SecurityConfig (rules), TokenAuthorities (token → roles/scopes), Roles, OrderAccess (ownership), actor, 401/403 handlers
 └── config/           API versioning, sample data
 ```
 
@@ -175,7 +191,8 @@ Key decisions:
 - **Explicit mapping in search.** `request (API terms) → criteria (domain terms) → JPQL → entities → response (API terms)`. Every filter value is a bound parameter, and sorting only uses whitelisted expressions, so user input never reaches the SQL text.
 - **Rules live in the domain.** Allowed status transitions are defined on `OrderStatus`; only `CREATED` orders can be edited.
 - **Security added without touching business code.** `createdBy`/`updatedBy` come from the `CurrentActorProvider` interface; its implementation reads the authenticated user from Spring Security's `SecurityContext`.
-- **Two levels of authorization.** URL rules in `SecurityConfig` are the coarse gate (role per endpoint, deny by default); `@PreAuthorize` on service methods handles rules that need data (ownership). The user model (`AppUser`) is separate from Spring Security's `UserDetails`; `DatabaseUserDetailsService` converts between them.
+- **Two levels of authorization.** URL rules in `SecurityConfig` are the coarse gate (role per endpoint, deny by default); `@PreAuthorize` on service methods handles rules that need data (ownership).
+- **Identity from the token.** The API keeps no users: the authorization server decides who someone is and which roles they have; the API decides what a role may do. `TokenAuthorities` is the one place that knows where roles appear in a token, so trusting another identity provider means adapting that class.
 
 ## Configuration
 
@@ -189,7 +206,7 @@ Settings are in `src/main/resources/application.properties`; database values com
 | `DB_PASSWORD` | *(none, required)* | MySQL password |
 | `app.seed-data` | `true` | Generate sample orders on startup |
 | `app.seed-order-count` | `100` | Number of orders to top the table up to |
-| `APP_USER_PASSWORD` | `password` (set by `start.sh`) | Password given to the demo users when first created |
+| `AUTH_ISSUER_URI` | `http://localhost:9000` | The authorization server whose tokens are accepted |
 
 Sample data is deterministic and existing rows are never changed. To regenerate: `TRUNCATE TABLE orders;` and restart.
 
@@ -202,8 +219,10 @@ cd order-service
 
 Tests use an in-memory H2 database in MySQL mode, so no database server is needed.
 They cover CRUD, validation, status rules, paging, versioning, actuator health and every search filter and error case.
-`OrderSecurityIntegrationTest` covers the access policy end to end with real users, BCrypt hashes and HTTP Basic:
-401 cases, role rules and hierarchy, deny-by-default, and the ownership rule. Business tests run as a mock admin.
+`OrderSecurityIntegrationTest` covers the access policy end to end with access tokens (built by spring-security-test's
+`jwt()`, with a subject and a `roles` claim, run through the real `TokenAuthorities` converter): 401 for no or invalid tokens,
+role rules and hierarchy, deny-by-default, and the ownership rule. `TokenAuthoritiesTest` checks the claim mapping.
+Business tests run as a mock admin. No auth-server is needed to run the tests.
 
 ## History and roadmap
 

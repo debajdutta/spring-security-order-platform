@@ -12,7 +12,7 @@
 	<artifactId>order-service</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<name>order-service</name>
-	<description>Order Service - Spring Boot REST API secured with Spring Security (HTTP Basic, database users, roles)</description>
+	<description>Order Service - Spring Boot REST API secured with Spring Security as an OAuth2 resource server (JWT, roles)</description>
 	<url/>
 	<licenses>
 		<license/>
@@ -47,18 +47,18 @@
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
 		<!--
-			Spring Security.
-			Once on the classpath, Spring Boot secures every endpoint by default:
-			  - all requests require authentication (including /actuator/health)
-			  - HTTP Basic for API clients, a generated /login form for browsers
-			  - one in-memory user "user" with a random password printed in the startup log
-			We replace these defaults: our own rules live in security/SecurityConfig
-			(stateless, HTTP Basic, CSRF off, role rules), and users with roles are loaded
-			from the database by security/user/DatabaseUserDetailsService.
+			OAuth2 resource server (Spring Security): the API accepts signed JWT access tokens
+			("Authorization: Bearer <token>") issued by an authorization server - our auth-server,
+			later Microsoft Entra ID - instead of checking passwords itself.
+			Includes spring-boot-starter-security. With spring.security.oauth2.resourceserver.jwt.issuer-uri
+			set, Spring Boot reads the issuer's discovery document, downloads its public keys (JWKS)
+			and verifies every token's signature, issuer and expiry.
+			Our access rules live in security/SecurityConfig; security/TokenAuthorities maps the token's
+			roles and scopes to Spring authorities.
 		-->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-security</artifactId>
+			<artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
 		</dependency>
 
 		<dependency>

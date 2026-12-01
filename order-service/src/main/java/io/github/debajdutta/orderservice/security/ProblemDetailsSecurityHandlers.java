@@ -2,8 +2,8 @@ package io.github.debajdutta.orderservice.security;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.access.AccessDeniedHandler;
 
@@ -23,14 +23,19 @@ final class ProblemDetailsSecurityHandlers {
     }
 
     /**
-     * 401 ({@link org.springframework.security.web.AuthenticationEntryPoint AuthenticationEntryPoint}): no credentials, wrong credentials, or a disabled account.
-     * Keeps the standard "WWW-Authenticate: Basic" header that tells clients how to authenticate.
+     * 401 ({@link org.springframework.security.web.AuthenticationEntryPoint AuthenticationEntryPoint}): no token,
+     * or a token that is invalid, expired or from an untrusted issuer.
+     * Spring's {@link BearerTokenAuthenticationEntryPoint} sets the standard (RFC 6750) challenge,
+     * e.g. {@code WWW-Authenticate: Bearer} or {@code Bearer error="invalid_token", error_description="..."};
+     * we add the Problem Details body.
      */
     static AuthenticationEntryPoint unauthorized() {
+        BearerTokenAuthenticationEntryPoint bearerChallenge = new BearerTokenAuthenticationEntryPoint();
+        bearerChallenge.setRealmName("order-service");
         return (request, response, ex) -> {
-            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\"order-service\"");
+            bearerChallenge.commence(request, response, ex);
             write(request, response, 401, "Unauthorized",
-                    "Authentication is required: send valid credentials (HTTP Basic).");
+                    "Authentication is required: send a valid access token (Authorization: Bearer <token>).");
         };
     }
 
