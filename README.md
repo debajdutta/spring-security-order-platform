@@ -51,7 +51,7 @@ cd auth-server
 ./mvnw spring-boot:run
 ```
 
-Postman: import the files in [`order-service/postman/`](order-service/postman/).
+Postman: import the files in [`order-service/postman/`](order-service/postman/) (HTTP Basic) and [`auth-server/postman/`](auth-server/postman/) (tokens).
 
 ## Repository layout
 
@@ -91,6 +91,7 @@ and the auth-server in `auth-server/`.
 | `phase3-step1` | `auth-server` skeleton: Spring Authorization Server on :9000, discovery document, public keys (JWKS), `postman` client | <http://localhost:9000/.well-known/openid-configuration> | [step 3.1](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step0...phase3-step1) |
 | `phase3-step2` | `order-batch` client: Client Credentials flow, first signed JWT | `curl` in [auth-server/README.md](auth-server/README.md); decode the token | [step 3.2](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step1...phase3-step2) |
 | `phase3-step3` | Users move to the auth-server (in memory, BCrypt) with a login page; a signed-in user gets an authorization code for `postman` | Authorize URL in [auth-server/README.md](auth-server/README.md), sign in as `paige` | [step 3.3](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step2...phase3-step3) |
+| `phase3-step4` | Postman gets a user token (Authorization Code + PKCE) and calls `/userinfo`; tests for the full code flow (wrong verifier, one-time code) | `auth-server/postman`: Get New Access Token, sign in as `paige` | [step 3.4](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step3...phase3-step4) |
 
 Notes for older tags:
 - **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
@@ -107,7 +108,8 @@ Notes for older tags:
   - [x] Step 3.1: auth-server skeleton (discovery document, public keys, `postman` client)
   - [x] Step 3.2: Client Credentials client `order-batch`, first signed JWT
   - [x] Step 3.3: users and sign-in page on the auth-server (in memory)
-  - [ ] Postman token for a user (Authorization Code + PKCE), roles in the token, order-service as resource server, scopes + roles, service-to-service call, users in a database
+  - [x] Step 3.4: Postman token for a user (Authorization Code + PKCE), `/userinfo`
+  - [ ] Roles in the token, order-service as resource server, scopes + roles, service-to-service call, users in a database
 - [ ] **Phase 4: Microsoft Entra ID:** the resource server trusts Entra instead (or as well); users, roles and consent are managed in Entra
 - [ ] *Side track (planned): business rules and data-level access rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer and list filtering by region/team; after phase 3
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)

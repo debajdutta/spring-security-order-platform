@@ -93,12 +93,38 @@ http://localhost:9000/oauth2/authorize?response_type=code&client_id=postman&scop
 
 1. Not signed in yet → you are sent to the **login page**. Sign in as `paige` / `password`.
 2. The browser is redirected to `https://oauth.pstmn.io/v1/callback?code=...`: that one-time **code** is what Postman
-   exchanges, with the PKCE verifier, for tokens (next step).
+   exchanges, with the PKCE verifier, for tokens (see the Postman section below).
 3. Open the URL again: no login this time (session = single sign-on), you get a new code straight away.
+
+## Try it in Postman: a token for a user
+
+Import [`postman/auth-server.postman_collection.json`](postman/auth-server.postman_collection.json) and
+[`postman/auth-server-local.postman_environment.json`](postman/auth-server-local.postman_environment.json), select the
+**auth-server local** environment.
+
+1. Collection → **Authorization** tab (type OAuth 2.0, grant type *Authorization Code (With PKCE)*) → **Get New Access Token**.
+2. Postman creates a fresh `code_verifier` and `code_challenge`, opens the browser at `/oauth2/authorize`; sign in
+   (`paige`, `penn`, `ada` or `noah` / `password`).
+3. Postman catches the code on `https://oauth.pstmn.io/v1/callback`, exchanges it with the verifier at `/oauth2/token`,
+   and shows the tokens. Click **Use Token**.
+   If the browser stops at "Your call is authenticated" and nothing happens, it blocked the pop-up that hands the code
+   back to Postman: allow pop-ups for `oauth.pstmn.io` and try again (or untick *Authorize using browser* to use
+   Postman's built-in window, with the same callback URL).
+4. Send **User token → UserInfo (signed-in user)**: `GET /userinfo` with `Authorization: Bearer <access token>`
+   returns `{"sub": "paige"}`. Without a token: 401.
+
+What you get: an **access token** (for APIs, `sub` = the user, `aud` = `postman`, 5 minutes) and an **ID token**
+(for the client: who signed in). **No refresh token**: `postman` is a public client, and Spring Authorization Server
+issues refresh tokens only to clients that authenticate. When the access token expires, get a new one; the browser
+session usually skips the login page.
+
+The **Client token** folder runs the Client Credentials flow for `order-batch` (and its two error cases).
+order-service doesn't accept these tokens yet; that's step 3.6.
 
 ## Status
 
 - [x] Step 3.1: server skeleton, discovery document, public keys, `postman` client
 - [x] Step 3.2: `order-batch` client, Client Credentials flow, first real token
 - [x] Step 3.3: users (in memory) and sign-in page; authorization codes for `postman`
-- [ ] Tokens for users via Postman (Authorization Code + PKCE), roles in the token, users in a database
+- [x] Step 3.4: Postman gets a user token (Authorization Code + PKCE) and calls `/userinfo`
+- [ ] Roles in the token, users in a database
