@@ -45,6 +45,20 @@ Unlike order-service, the auth-server uses a **session** and keeps **CSRF protec
 browser page with a session cookie. The session is also what makes single sign-on work: once signed in, the next
 authorization request doesn't ask for the password again.
 
+## Roles in the access token
+
+`security/TokenClaimsConfig` adds the signed-in user's roles to the **access token**:
+
+```json
+{ "sub": "paige", "roles": ["READER"], "scope": ["openid", "orders.read", "orders.write"], ... }
+```
+
+- Only the **assigned** role; what it implies (ADMIN includes WRITER) is order-service's rule.
+- Not in the ID token (that's for the client), not in Client Credentials tokens (no user), no claim for `noah` (no roles).
+- **Scope vs role** in one token: `scope` says what the *app* (Postman) may do, `roles` what the *user* may do. paige's token
+  above has `orders.write` (Postman may write) but role READER (paige may not): the API will require both.
+- Roles are a snapshot at issue time: a role change applies with the next token (≤ 5 minutes).
+
 ## Registered clients
 
 | Client | Type | Flow | Scopes |
@@ -113,7 +127,7 @@ Import [`postman/auth-server.postman_collection.json`](postman/auth-server.postm
 4. Send **User token → UserInfo (signed-in user)**: `GET /userinfo` with `Authorization: Bearer <access token>`
    returns `{"sub": "paige"}`. Without a token: 401.
 
-What you get: an **access token** (for APIs, `sub` = the user, `aud` = `postman`, 5 minutes) and an **ID token**
+What you get: an **access token** (for APIs, `sub` = the user, `roles` = the user's roles, `aud` = `postman`, 5 minutes) and an **ID token**
 (for the client: who signed in). **No refresh token**: `postman` is a public client, and Spring Authorization Server
 issues refresh tokens only to clients that authenticate. When the access token expires, get a new one; the browser
 session usually skips the login page.
@@ -127,4 +141,5 @@ order-service doesn't accept these tokens yet; that's step 3.6.
 - [x] Step 3.2: `order-batch` client, Client Credentials flow, first real token
 - [x] Step 3.3: users (in memory) and sign-in page; authorization codes for `postman`
 - [x] Step 3.4: Postman gets a user token (Authorization Code + PKCE) and calls `/userinfo`
-- [ ] Roles in the token, users in a database
+- [x] Step 3.5: roles in the access token (`OAuth2TokenCustomizer`)
+- [ ] Users in a database
