@@ -7,8 +7,8 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 **Stack:** Java 21 · Spring Boot 4.2 (Spring Framework 7) · Spring Security 7 · Spring Authorization Server · Spring Data JPA / Hibernate · MySQL 8 · Maven
 
 > **Phase 3 in progress (this branch):** [`auth-server`](auth-server/) issues JWTs, and order-service is now an
-> OAuth2 resource server that accepts them (no more HTTP Basic). Still to come: scopes + roles together, a
-> service-to-service call, and the audience (`aud`) check.
+> OAuth2 resource server that accepts them (no more HTTP Basic) and checks the app's scopes and the user's roles.
+> Still to come: a service-to-service call and the audience (`aud`) check.
 
 ## Services
 
@@ -32,7 +32,7 @@ Phase 3 (now): the auth-server owns users and passwords; order-service only vali
 ```
 client ──1. sign in, get JWT──▶ auth-server (:9000)
    │                                │ publishes public keys (/oauth2/jwks)
-   └──2. Bearer JWT──▶ order-service (:8080) ──verifies signature, issuer, expiry; checks roles──▶ MySQL (orders)
+   └──2. Bearer JWT──▶ order-service (:8080) ──verifies signature, issuer, expiry; checks scopes + roles──▶ MySQL (orders)
 ```
 
 In phase 4 Microsoft Entra ID takes the auth-server's place (or sits next to it); order-service only changes configuration.
@@ -95,6 +95,7 @@ and the auth-server in `auth-server/`.
 | `phase3-step4` | Postman gets a user token (Authorization Code + PKCE) and calls `/userinfo`; tests for the full code flow (wrong verifier, one-time code) | `auth-server/postman`: Get New Access Token, sign in as `paige` | [step 3.4](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step3...phase3-step4) |
 | `phase3-step5` | The user's roles in the access token (`roles` claim) via an `OAuth2TokenCustomizer`; not in ID tokens or client tokens | New Postman token, decode at jwt.io: `"roles": ["READER"]` | [step 3.5](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step4...phase3-step5) |
 | `phase3-step6` | order-service becomes an OAuth2 resource server: accepts auth-server tokens (signature, issuer, expiry), roles from the token, HTTP Basic and its own users removed; Postman with a token per user | Postman: token as `paige` → GET 200, POST 403; no token → 401 | [step 3.6](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step5...phase3-step6) |
+| `phase3-step7` | Scopes **and** roles per endpoint (e.g. `POST` needs `orders.write` + WRITER); with the ownership rule, all three layers | Postman "as penn - read-only app": GET 200, POST 403 | [step 3.7](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step6...phase3-step7) |
 
 Notes for older tags:
 - **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
@@ -114,7 +115,8 @@ Notes for older tags:
   - [x] Step 3.4: Postman token for a user (Authorization Code + PKCE), `/userinfo`
   - [x] Step 3.5: roles in the access token
   - [x] Step 3.6: order-service as OAuth2 resource server (tokens instead of HTTP Basic)
-  - [ ] Scopes + roles together, service-to-service call
+  - [x] Step 3.7: scopes + roles together (the app's grant AND the user's role)
+  - [ ] Service-to-service call (client credentials)
   - [ ] **Audience (`aud`) check**: the auth-server adds `order-service` to the token's audience and order-service accepts only tokens meant for it (today any valid token from the issuer is accepted, whichever client or API it was issued for)
   - [ ] Users, clients and authorizations in a database; persistent signing key
 - [ ] **Phase 4: Microsoft Entra ID:** the resource server trusts Entra instead (or as well); users, roles and consent are managed in Entra

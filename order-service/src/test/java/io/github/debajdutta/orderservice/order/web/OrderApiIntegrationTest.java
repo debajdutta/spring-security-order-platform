@@ -26,7 +26,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 // Business behaviour tests: every request runs as an authenticated ADMIN (allowed everywhere),
 // so security doesn't get in the way. Access rules are tested in OrderSecurityIntegrationTest.
-@WithMockUser(username = "test-admin", roles = "ADMIN")
+// A full app's token for an admin: role AND scopes (order endpoints require both)
+@WithMockUser(username = "test-admin", authorities = {"ROLE_ADMIN", "SCOPE_orders.read", "SCOPE_orders.write"})
 class OrderApiIntegrationTest {
 
     private static final String VALID_ORDER = """

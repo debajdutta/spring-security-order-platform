@@ -65,8 +65,7 @@ order-service is an OAuth2 **resource server**: it never sees passwords. Users s
    `roles: ["WRITER"]` → `ROLE_WRITER`, `scope` → `SCOPE_orders.read`, ...
 4. Apply the access rules below.
 
-Not checked yet: the **audience** (`aud`), see the [roadmap](../README.md#roadmap). Scopes are in the token but not
-enforced yet; access depends on the role.
+Not checked yet: the **audience** (`aud`), see the [roadmap](../README.md#roadmap).
 
 **Demo users** (defined in the auth-server; password `password`):
 
@@ -77,23 +76,27 @@ enforced yet; access depends on the role.
 | `ada` | ADMIN | everything: change any order, delete, actuator details |
 | `noah` | *(none)* | nothing (403) |
 
-**Access rules** (`security/SecurityConfig`, first match wins; role hierarchy ADMIN ⊃ WRITER ⊃ READER):
+**Access rules** (`security/SecurityConfig`, first match wins; role hierarchy ADMIN ⊃ WRITER ⊃ READER). Order endpoints
+need **both** a scope (what the client app was granted) **and** a role (what the user may do):
 
-| Request | Required |
-|---|---|
-| `/actuator/health` | public |
-| other `/actuator/**` | ADMIN |
-| `GET /api/v1/orders/**` (list, get, search) | READER |
-| `POST /api/v1/orders` | WRITER |
-| `PUT`, `PATCH /api/v1/orders/**` | WRITER, **and** the user created the order (or is ADMIN) |
-| `DELETE /api/v1/orders/**` | ADMIN |
-| anything else | denied |
+| Request | Scope (the app) | Role (the user) | Data rule |
+|---|---|---|---|
+| `/actuator/health` | — | public | — |
+| other `/actuator/**` | — | ADMIN | — |
+| `GET /api/v1/orders/**` (list, get, search) | `orders.read` | READER | — |
+| `POST /api/v1/orders` | `orders.write` | WRITER | — |
+| `PUT`, `PATCH /api/v1/orders/**` | `orders.write` | WRITER | the user created the order (or is ADMIN) |
+| `DELETE /api/v1/orders/**` | `orders.write` | ADMIN | — |
+| anything else | denied | | |
+
+Examples: penn (WRITER) using an app granted only `orders.read` can read but not create (**403**: the app may not);
+paige (READER) using an app granted `orders.write` can't create either (**403**: the user may not).
 
 The ownership rule is method-level: `@PreAuthorize("hasRole('ADMIN') or @orderAccess.isCreator(#id, authentication)")`
 on `OrderService`, because it needs the order's data.
 
 **Responses:** no token, or an invalid or expired one → **401** with `WWW-Authenticate: Bearer` (plus `error="invalid_token"`
-when a token was rejected); a valid token whose role doesn't allow the call → **403**. Both use the same Problem Details
+when a token was rejected); a valid token whose scope or role doesn't allow the call → **403**. Both use the same Problem Details
 JSON as other errors.
 
 Roles are taken from the token, so a role change at the auth-server applies with the user's next token (tokens live
@@ -220,8 +223,9 @@ cd order-service
 Tests use an in-memory H2 database in MySQL mode, so no database server is needed.
 They cover CRUD, validation, status rules, paging, versioning, actuator health and every search filter and error case.
 `OrderSecurityIntegrationTest` covers the access policy end to end with access tokens (built by spring-security-test's
-`jwt()`, with a subject and a `roles` claim, run through the real `TokenAuthorities` converter): 401 for no or invalid tokens,
-role rules and hierarchy, deny-by-default, and the ownership rule. `TokenAuthoritiesTest` checks the claim mapping.
+`jwt()`, with a subject, scopes and a `roles` claim, run through the real `TokenAuthorities` converter): 401 for no or
+invalid tokens, scope AND role per endpoint (e.g. a writer through a read-only app), role hierarchy, deny-by-default, and
+the ownership rule. `TokenAuthoritiesTest` checks the claim mapping.
 Business tests run as a mock admin. No auth-server is needed to run the tests.
 
 ## History and roadmap

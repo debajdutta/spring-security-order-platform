@@ -39,10 +39,10 @@ final class ProblemDetailsSecurityHandlers {
         };
     }
 
-    /** 403 ({@link org.springframework.security.web.access.AccessDeniedHandler AccessDeniedHandler}): the user is known, but their role does not allow this operation. */
+    /** 403 ({@link org.springframework.security.web.access.AccessDeniedHandler AccessDeniedHandler}): the token is valid, but the user's role or the app's scopes don't allow this operation. */
     static AccessDeniedHandler forbidden() {
         return (request, response, ex) -> write(request, response, 403, "Forbidden",
-                "You are signed in, but your role does not allow this operation.");
+                "You are signed in, but this operation is not allowed: your role, or the access granted to this application, does not cover it.");
     }
 
     private static void write(HttpServletRequest request, HttpServletResponse response,

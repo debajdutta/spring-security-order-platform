@@ -19,8 +19,7 @@ import java.util.List;
  *   token:        "scope": ["orders.read", "orders.write"], "roles": ["READER"]
  *   authorities:  SCOPE_orders.read, SCOPE_orders.write, ROLE_READER
  * </pre>
- * Roles decide access today ({@code hasRole(...)} in SecurityConfig); scopes are kept so rules can
- * require both later. The role hierarchy (ADMIN includes WRITER) is applied by SecurityConfig, not
+ * SecurityConfig's rules require both: a scope (what the client app may do) and a role (what the user may do). The role hierarchy (ADMIN includes WRITER) is applied by SecurityConfig, not
  * here: the token carries only the role the user is assigned. A token without {@code roles}
  * (a user with no role, or a client acting for itself) gets scopes only.
  * <p>

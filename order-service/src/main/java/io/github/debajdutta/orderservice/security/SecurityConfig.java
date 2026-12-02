@@ -5,11 +5,15 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
+import org.springframework.security.authorization.AuthorityAuthorizationManager;
+import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.authorization.AuthorizationManagers;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 
 import static io.github.debajdutta.orderservice.security.Roles.ADMIN;
 import static io.github.debajdutta.orderservice.security.Roles.READER;
@@ -44,18 +48,21 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  *     {@link org.springframework.security.core.context.SecurityContext SecurityContext}
  *     (SecurityContextActorProvider fills createdBy / updatedBy with the token's subject).
  *
- * Access rules (checked top to bottom, first match wins):
+ * Access rules (checked top to bottom, first match wins). Order endpoints need BOTH a scope (what the
+ * client app was allowed to do) AND a role (what the user may do): effective access is the intersection.
  *   /actuator/health                     public (load balancers and Kubernetes probes)
  *   /error                               public, so a real error status is not hidden behind a 401
- *   /actuator/**                         ADMIN
- *   GET            /api/{v}/orders/**    READER   (list, get one, search)
- *   POST           /api/{v}/orders       WRITER   (create)
- *   PUT, PATCH     /api/{v}/orders/**    WRITER   (replace, change status; only own orders, see below)
- *   DELETE         /api/{v}/orders/**    ADMIN
+ *   /actuator/**                         role ADMIN (operations, not part of the orders API: no scope)
+ *   GET            /api/{v}/orders/**    scope orders.read  + role READER   (list, get one, search)
+ *   POST           /api/{v}/orders       scope orders.write + role WRITER   (create)
+ *   PUT, PATCH     /api/{v}/orders/**    scope orders.write + role WRITER   (replace, change status; only own orders, see below)
+ *   DELETE         /api/{v}/orders/**    scope orders.write + role ADMIN
  *   anything else                        denied: a new endpoint must get a rule before it can be called
  *
+ * Examples: penn (WRITER) through an app granted only orders.read can read but not create (403: the app
+ * may not); paige (READER) through an app granted orders.write can't create either (403: the user may not).
+ *
  * Role hierarchy: ADMIN includes WRITER, WRITER includes READER, so each user needs one role only.
- * Scopes (what the client app may do) are in the token but not checked yet.
  *
  * These URL rules are the coarse gate. Rules that depend on the data are method-level
  * ({@link org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity @EnableMethodSecurity} + {@link org.springframework.security.access.prepost.PreAuthorize @PreAuthorize}):
@@ -67,7 +74,10 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
+    SecurityFilterChain apiSecurity(HttpSecurity http, RoleHierarchy roleHierarchy) throws Exception {
+        var read = scopeAndRole("orders.read", READER, roleHierarchy);
+        var write = scopeAndRole("orders.write", WRITER, roleHierarchy);
+        var delete = scopeAndRole("orders.write", ADMIN, roleHierarchy);
         http
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -75,11 +85,11 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/actuator/**").hasRole(ADMIN)
-                        .requestMatchers(HttpMethod.GET, "/api/*/orders", "/api/*/orders/**").hasRole(READER)
-                        .requestMatchers(HttpMethod.POST, "/api/*/orders").hasRole(WRITER)
-                        .requestMatchers(HttpMethod.PUT, "/api/*/orders/**").hasRole(WRITER)
-                        .requestMatchers(HttpMethod.PATCH, "/api/*/orders/**").hasRole(WRITER)
-                        .requestMatchers(HttpMethod.DELETE, "/api/*/orders/**").hasRole(ADMIN)
+                        .requestMatchers(HttpMethod.GET, "/api/*/orders", "/api/*/orders/**").access(read)
+                        .requestMatchers(HttpMethod.POST, "/api/*/orders").access(write)
+                        .requestMatchers(HttpMethod.PUT, "/api/*/orders/**").access(write)
+                        .requestMatchers(HttpMethod.PATCH, "/api/*/orders/**").access(write)
+                        .requestMatchers(HttpMethod.DELETE, "/api/*/orders/**").access(delete)
                         .anyRequest().denyAll())
                 // Bearer tokens: verify the JWT, build authorities from its roles and scopes;
                 // our 401 handler for missing, invalid or expired tokens...
@@ -91,6 +101,20 @@ public class SecurityConfig {
                         .authenticationEntryPoint(ProblemDetailsSecurityHandlers.unauthorized())
                         .accessDeniedHandler(ProblemDetailsSecurityHandlers.forbidden()));
         return http.build();
+    }
+
+    /**
+     * "The app was granted {@code scope} AND the user has {@code role}" as one rule:
+     * {@link AuthorizationManagers#allOf AuthorizationManagers.allOf(...)} passes only if every check passes.
+     * <p>
+     * A role check built directly with {@link AuthorityAuthorizationManager#hasRole(String)} does not pick up the
+     * {@link RoleHierarchy} bean (only {@code .hasRole(...)} on the rule builder does), so it is set here;
+     * otherwise ADMIN would fail WRITER rules.
+     */
+    static AuthorizationManager<RequestAuthorizationContext> scopeAndRole(String scope, String role, RoleHierarchy roleHierarchy) {
+        AuthorityAuthorizationManager<RequestAuthorizationContext> hasRole = AuthorityAuthorizationManager.hasRole(role);
+        hasRole.setRoleHierarchy(roleHierarchy);
+        return AuthorizationManagers.allOf(AuthorityAuthorizationManager.hasAuthority("SCOPE_" + scope), hasRole);
     }
 
     /**

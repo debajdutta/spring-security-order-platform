@@ -679,6 +679,144 @@
           ]
         },
         {
+          "name": "as penn - read-only app (scope orders.read only)",
+          "description": "Same user penn (WRITER), but this folder's OAuth 2.0 settings request only `openid orders.read`, like a read-only dashboard app. The token carries roles [WRITER] but no orders.write scope: reading works, writing is 403. The app limits the user.\n\nGet this folder's token: folder → Authorization → Get New Access Token → sign in as penn (sign out first at http://localhost:9000/logout if another user is signed in) → Use Token.",
+          "auth": {
+            "type": "oauth2",
+            "oauth2": [
+              {
+                "key": "tokenName",
+                "value": "penn via read-only app",
+                "type": "string"
+              },
+              {
+                "key": "grant_type",
+                "value": "authorization_code_with_pkce",
+                "type": "string"
+              },
+              {
+                "key": "authUrl",
+                "value": "{{authServer}}/oauth2/authorize",
+                "type": "string"
+              },
+              {
+                "key": "accessTokenUrl",
+                "value": "{{authServer}}/oauth2/token",
+                "type": "string"
+              },
+              {
+                "key": "clientId",
+                "value": "postman",
+                "type": "string"
+              },
+              {
+                "key": "scope",
+                "value": "openid orders.read",
+                "type": "string"
+              },
+              {
+                "key": "redirect_uri",
+                "value": "https://oauth.pstmn.io/v1/callback",
+                "type": "string"
+              },
+              {
+                "key": "useBrowser",
+                "value": true,
+                "type": "boolean"
+              },
+              {
+                "key": "challengeAlgorithm",
+                "value": "S256",
+                "type": "string"
+              },
+              {
+                "key": "state",
+                "value": "{{$randomUUID}}",
+                "type": "string"
+              },
+              {
+                "key": "client_authentication",
+                "value": "body",
+                "type": "string"
+              },
+              {
+                "key": "addTokenTo",
+                "value": "header",
+                "type": "string"
+              }
+            ]
+          },
+          "item": [
+            {
+              "name": "penn via read-only app can list -> 200",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders?size=5",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "penn via read-only app cannot create -> 403 (the app may not)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
           "name": "as ada (ADMIN)",
           "description": "ada may change any order and delete.\n\nGet this folder's token: folder → Authorization → Get New Access Token → sign in as the user above (sign out first at http://localhost:9000/logout if another user is signed in) → Use Token.",
           "auth": {

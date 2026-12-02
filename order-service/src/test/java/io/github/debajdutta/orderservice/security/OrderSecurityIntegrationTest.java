@@ -34,7 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * The access policy end to end with access tokens: each request carries a JWT built by
  * spring-security-test's {@code jwt()} with a subject and a {@code roles} claim, like the tokens
  * our auth-server issues, and goes through the real security filter chain, the real
- * {@link TokenAuthorities} converter, the URL rules, the role hierarchy and the method security.
+ * {@link TokenAuthorities} converter, the URL rules (scope AND role), the role hierarchy and the method security.
  * Only signature checking is skipped ({@code jwt()} hands Spring an already-verified token);
  * the invalid-token test covers that path with a {@link JwtDecoder} that rejects the token.
  *
@@ -71,11 +71,21 @@ class OrderSecurityIntegrationTest {
         adasOrder = orders.save(Order.create("C2", "Lamp", 1, new BigDecimal("20.00"), "ada")).getId();
     }
 
-    /** A request with an access token for this user and these roles (as our auth-server issues them). */
+    /** Scopes granted to a full client app (like Postman with read and write). */
+    private static final String FULL_APP = "openid orders.read orders.write";
+    /** Scopes granted to a read-only client app (e.g. a dashboard). */
+    private static final String READ_ONLY_APP = "openid orders.read";
+
+    /** A request with an access token for this user, these roles and a full app's scopes. */
     private static RequestPostProcessor as(String subject, String... roles) {
+        return token(subject, FULL_APP, roles);
+    }
+
+    /** A request with an access token: subject, granted scopes (space-separated) and roles, as our auth-server issues them. */
+    private static RequestPostProcessor token(String subject, String scopes, String... roles) {
         return jwt()
                 .jwt(token -> {
-                    token.subject(subject).claim("scope", "openid orders.read orders.write");
+                    token.subject(subject).claim("scope", scopes);
                     if (roles.length > 0) {
                         token.claim(TokenAuthorities.ROLES_CLAIM, List.of(roles));
                     }
@@ -159,6 +169,46 @@ class OrderSecurityIntegrationTest {
     @Test
     void unlistedPathsAreDenied() throws Exception {
         mvc.perform(get("/api/v1/not-an-endpoint").with(ada())).andExpect(status().isForbidden());
+    }
+
+    // ---------- Scope AND role: the app's grant limits even a powerful user ----------
+
+    @Test
+    void writerThroughReadOnlyAppCanReadButNotWrite() throws Exception {
+        RequestPostProcessor pennViaDashboard = token("penn", READ_ONLY_APP, Roles.WRITER);
+
+        mvc.perform(get("/api/v1/orders").with(pennViaDashboard)).andExpect(status().isOk());
+        // penn may write, but this app was only granted orders.read
+        mvc.perform(post("/api/v1/orders").with(pennViaDashboard).contentType(MediaType.APPLICATION_JSON).content(NEW_ORDER))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch("/api/v1/orders/" + pennsOrder + "/status").with(pennViaDashboard)
+                        .contentType(MediaType.APPLICATION_JSON).content(CONFIRM))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void adminThroughReadOnlyAppCannotDelete() throws Exception {
+        mvc.perform(delete("/api/v1/orders/" + pennsOrder).with(token("ada", READ_ONLY_APP, Roles.ADMIN)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void roleWithoutAnyOrdersScopeIsForbidden() throws Exception {
+        mvc.perform(get("/api/v1/orders").with(token("ada", "openid", Roles.ADMIN))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void roleHierarchyStillAppliesWithScopes() throws Exception {
+        // ADMIN passes WRITER rules (create) and READER rules (read) when the app has the scopes
+        mvc.perform(get("/api/v1/orders").with(ada())).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/orders").with(ada()).contentType(MediaType.APPLICATION_JSON).content(NEW_ORDER))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void actuatorNeedsOnlyTheAdminRole() throws Exception {
+        // Operations endpoint, not part of the orders API: no orders scope required
+        mvc.perform(get("/actuator/info").with(token("ada", "openid", Roles.ADMIN))).andExpect(status().isOk());
     }
 
     // ---------- Method security: ownership rule (@PreAuthorize in OrderService) ----------
