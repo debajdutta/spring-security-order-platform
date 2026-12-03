@@ -95,6 +95,11 @@ paige (READER) using an app granted `orders.write` can't create either (**403**:
 The ownership rule is method-level: `@PreAuthorize("hasRole('ADMIN') or @orderAccess.isCreator(#id, authentication)")`
 on `OrderService`, because it needs the order's data.
 
+**Services (no user).** A backend job calls with a Client Credentials token: `sub` = its client id, its scopes,
+and the **application role** the auth-server assigned to it (`order-batch` → READER). The same rules apply, so
+order-batch can read but not write; a client without an application role gets 403. Why this is standard practice:
+see [Application roles](../auth-server/README.md#application-roles-tokens-for-services-not-people).
+
 **Responses:** no token, or an invalid or expired one → **401** with `WWW-Authenticate: Bearer` (plus `error="invalid_token"`
 when a token was rejected); a valid token whose scope or role doesn't allow the call → **403**. Both use the same Problem Details
 JSON as other errors.

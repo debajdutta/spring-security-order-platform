@@ -8,7 +8,7 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 
 > **Phase 3 in progress (this branch):** [`auth-server`](auth-server/) issues JWTs, and order-service is now an
 > OAuth2 resource server that accepts them (no more HTTP Basic) and checks the app's scopes and the user's roles.
-> Still to come: a service-to-service call and the audience (`aud`) check.
+> Backend jobs call it with Client Credentials and application roles. Still to come: the audience (`aud`) check.
 
 ## Services
 
@@ -96,6 +96,7 @@ and the auth-server in `auth-server/`.
 | `phase3-step5` | The user's roles in the access token (`roles` claim) via an `OAuth2TokenCustomizer`; not in ID tokens or client tokens | New Postman token, decode at jwt.io: `"roles": ["READER"]` | [step 3.5](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step4...phase3-step5) |
 | `phase3-step6` | order-service becomes an OAuth2 resource server: accepts auth-server tokens (signature, issuer, expiry), roles from the token, HTTP Basic and its own users removed; Postman with a token per user | Postman: token as `paige` → GET 200, POST 403; no token → 401 | [step 3.6](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step5...phase3-step6) |
 | `phase3-step7` | Scopes **and** roles per endpoint (e.g. `POST` needs `orders.write` + WRITER); with the ownership rule, all three layers | Postman "as penn - read-only app": GET 200, POST 403 | [step 3.7](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step6...phase3-step7) |
+| `phase3-step8` | Service-to-service: application roles for clients (`order-batch` → READER in its client-credentials token), so a backend job passes the same rules as users; no change in order-service | Postman "as order-batch": token without sign-in, GET 200, POST 403 | [step 3.8](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step7...phase3-step8) |
 
 Notes for older tags:
 - **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
@@ -116,7 +117,7 @@ Notes for older tags:
   - [x] Step 3.5: roles in the access token
   - [x] Step 3.6: order-service as OAuth2 resource server (tokens instead of HTTP Basic)
   - [x] Step 3.7: scopes + roles together (the app's grant AND the user's role)
-  - [ ] Service-to-service call (client credentials)
+  - [x] Step 3.8: service-to-service call (client credentials + application roles)
   - [ ] **Audience (`aud`) check**: the auth-server adds `order-service` to the token's audience and order-service accepts only tokens meant for it (today any valid token from the issuer is accepted, whichever client or API it was issued for)
   - [ ] Users, clients and authorizations in a database; persistent signing key
 - [ ] **Phase 4: Microsoft Entra ID:** the resource server trusts Entra instead (or as well); users, roles and consent are managed in Entra

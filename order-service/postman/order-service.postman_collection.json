@@ -817,6 +817,124 @@
           ]
         },
         {
+          "name": "as order-batch (client credentials, no user)",
+          "description": "A backend job calling the API for itself: no user, no browser. Postman gets the token with the Client Credentials grant (client order-batch, secret from the environment, scope orders.read). The token says sub = order-batch and carries the **application role** READER assigned to the client at the auth-server, so the API's normal rules apply: read yes, write no.\n\nGet the token: folder → Authorization → Get New Access Token (no sign-in) → Use Token.",
+          "auth": {
+            "type": "oauth2",
+            "oauth2": [
+              {
+                "key": "tokenName",
+                "value": "order-batch (client credentials)",
+                "type": "string"
+              },
+              {
+                "key": "grant_type",
+                "value": "client_credentials",
+                "type": "string"
+              },
+              {
+                "key": "accessTokenUrl",
+                "value": "{{authServer}}/oauth2/token",
+                "type": "string"
+              },
+              {
+                "key": "clientId",
+                "value": "order-batch",
+                "type": "string"
+              },
+              {
+                "key": "clientSecret",
+                "value": "{{batchClientSecret}}",
+                "type": "string"
+              },
+              {
+                "key": "scope",
+                "value": "orders.read",
+                "type": "string"
+              },
+              {
+                "key": "client_authentication",
+                "value": "header",
+                "type": "string"
+              },
+              {
+                "key": "addTokenTo",
+                "value": "header",
+                "type": "string"
+              }
+            ]
+          },
+          "item": [
+            {
+              "name": "order-batch can list -> 200 (scope orders.read + app role READER)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders?size=5",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "order-batch cannot create -> 403",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
           "name": "as ada (ADMIN)",
           "description": "ada may change any order and delete.\n\nGet this folder's token: folder → Authorization → Get New Access Token → sign in as the user above (sign out first at http://localhost:9000/logout if another user is signed in) → Use Token.",
           "auth": {

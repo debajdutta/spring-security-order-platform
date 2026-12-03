@@ -54,17 +54,47 @@ authorization request doesn't ask for the password again.
 ```
 
 - Only the **assigned** role; what it implies (ADMIN includes WRITER) is order-service's rule.
-- Not in the ID token (that's for the client), not in Client Credentials tokens (no user), no claim for `noah` (no roles).
+- Not in the ID token (that's for the client); no claim for `noah` (no roles). Client Credentials tokens carry the
+  client's **application roles** instead (next section).
 - **Scope vs role** in one token: `scope` says what the *app* (Postman) may do, `roles` what the *user* may do. paige's token
   above has `orders.write` (Postman may write) but role READER (paige may not): the API will require both.
 - Roles are a snapshot at issue time: a role change applies with the next token (≤ 5 minutes).
+
+## Application roles: tokens for services, not people
+
+**The situation.** A backend job (here the `order-batch` client, standing in for e.g. a nightly report) calls the
+API **for itself**: Client Credentials, no user, no browser. A user's token carries the roles assigned to that
+person; a client-credentials token has no person behind it, so it would carry scopes only, and an API that requires
+a role (like order-service) would answer 403.
+
+**What we do.** An administrator assigns a role to the **client application itself**:
+```properties
+app.security.client-roles.order-batch=READER
+```
+`TokenClaimsConfig` puts it in the same `roles` claim: `{ "sub": "order-batch", "scope": ["orders.read"], "roles": ["READER"] }`.
+
+**Why this is standard practice**
+- **Explicit, reviewable grant for machines.** A scope only says what the client *asked for* and is registered for;
+  an application role is an administrator's decision that "this job may read orders", assigned, reviewed and
+  revoked per client, exactly like a user's role. Services get least privilege too (order-batch: read only).
+- **One authorization model in the API.** Users and services pass the same rules (scope AND role), so the API needs
+  no second code path for machines, and nothing changed in order-service.
+- **Audit.** `sub` is the client id, so logs (and `createdBy`, if it ever wrote) show which service acted.
+- **It's how identity providers do it.** Microsoft Entra ID: *application permissions* are app roles assigned to an
+  application (admin consent required); its client-credentials token (scope `api://<api>/.default`) has those roles
+  in `roles` and no `scp`. Keycloak: service-account roles of a client. Okta / Auth0: permissions granted to a
+  machine-to-machine app.
+
+**Watch out (interview point).** Here users and applications share role names (READER), so the API can't tell a
+person from a job by the role alone. Production systems often name application roles differently
+(e.g. `Orders.Read.All`) or check for an app-only token (no user scopes; Entra's `idtyp=app`).
 
 ## Registered clients
 
 | Client | Type | Flow | Scopes |
 |---|---|---|---|
 | `postman` | Public (no secret), PKCE required | Authorization Code (+ refresh token) | `openid`, `profile`, `orders.read`, `orders.write` |
-| `order-batch` | Confidential (secret `batch-secret`, stored as a BCrypt hash), HTTP Basic | Client Credentials (no user) | `orders.read` |
+| `order-batch` | Confidential (secret `batch-secret`, stored as a BCrypt hash), HTTP Basic | Client Credentials (no user) | `orders.read`; application role READER |
 
 Configured in `src/main/resources/application.properties` (`spring.security.oauth2.authorizationserver.client.*`).
 Spring Boot activates the authorization server only when at least one client is registered.
@@ -142,4 +172,5 @@ order-service accepts the user tokens from step 3.6 on: use the order-service Po
 - [x] Step 3.3: users (in memory) and sign-in page; authorization codes for `postman`
 - [x] Step 3.4: Postman gets a user token (Authorization Code + PKCE) and calls `/userinfo`
 - [x] Step 3.5: roles in the access token (`OAuth2TokenCustomizer`)
+- [x] Step 3.8: application roles for clients (`order-batch` → READER)
 - [ ] Users in a database

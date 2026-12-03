@@ -42,6 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   penn   WRITER   + create, and change only the orders he created
  *   ada    ADMIN    + change any order, delete, actuator
  *   noah   (none)   nothing (403)
+ *   order-batch     a client acting for itself (Client Credentials), application role READER
  *
  * Also the safety net for the {@link org.springframework.security.access.prepost.PreAuthorize @PreAuthorize} SpEL expressions in OrderService,
  * which the compiler cannot check.
@@ -209,6 +210,24 @@ class OrderSecurityIntegrationTest {
     void actuatorNeedsOnlyTheAdminRole() throws Exception {
         // Operations endpoint, not part of the orders API: no orders scope required
         mvc.perform(get("/actuator/info").with(token("ada", "openid", Roles.ADMIN))).andExpect(status().isOk());
+    }
+
+    // ---------- Machine clients (Client Credentials): application roles, no user ----------
+
+    @Test
+    void batchJobWithApplicationRoleCanReadButNotWrite() throws Exception {
+        // Token for the order-batch client itself: sub = client id, its scope, its application role
+        RequestPostProcessor orderBatch = token("order-batch", "orders.read", Roles.READER);
+
+        mvc.perform(get("/api/v1/orders").with(orderBatch)).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/orders").with(orderBatch).contentType(MediaType.APPLICATION_JSON).content(NEW_ORDER))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void clientWithoutApplicationRoleIsForbidden() throws Exception {
+        // A scope alone is not enough: no administrator assigned this client a role
+        mvc.perform(get("/api/v1/orders").with(token("some-client", "orders.read"))).andExpect(status().isForbidden());
     }
 
     // ---------- Method security: ownership rule (@PreAuthorize in OrderService) ----------

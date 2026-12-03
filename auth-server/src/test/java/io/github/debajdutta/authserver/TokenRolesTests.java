@@ -22,7 +22,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** The user's roles travel in the access token ({@code roles} claim), and only there. */
+/**
+ * Roles travel in the access token ({@code roles} claim), and only there: the signed-in user's roles,
+ * or for Client Credentials the application roles assigned to the client.
+ */
 @SpringBootTest
 @AutoConfigureMockMvc
 class TokenRolesTests {
@@ -54,7 +57,8 @@ class TokenRolesTests {
 	}
 
 	@Test
-	void clientCredentialsTokenHasNoRoles() throws Exception {
+	void clientCredentialsTokenCarriesTheApplicationRoles() throws Exception {
+		// No user: the client's own roles (app.security.client-roles.order-batch=READER)
 		String body = mvc.perform(post("/oauth2/token")
 						.with(httpBasic("order-batch", "batch-secret"))
 						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
@@ -63,7 +67,14 @@ class TokenRolesTests {
 				.andExpect(status().isOk())
 				.andReturn().getResponse().getContentAsString();
 		JWTClaimsSet access = SignedJWT.parse(JsonPath.<String>read(body, "$.access_token")).getJWTClaimsSet();
-		assertThat(access.getClaim("roles")).isNull();
+		assertThat(access.getSubject()).isEqualTo("order-batch");
+		assertThat(access.getStringListClaim("roles")).containsExactly("READER");
+	}
+
+	@Test
+	void clientRolesDontLeakIntoUserTokensOfOtherClients() throws Exception {
+		// The postman client has no application roles; a user's token through it carries the user's role only
+		assertThat(accessToken("noah").getClaim("roles")).isNull();
 	}
 
 	private JWTClaimsSet accessToken(String username) throws Exception {
