@@ -195,6 +195,52 @@ session usually skips the login page.
 The **Client token** folder runs the Client Credentials flow for `order-batch` (and its two error cases).
 order-service accepts the user tokens from step 3.6 on: use the order-service Postman collection.
 
+## Logging
+
+**Access log (always on):** one line per request, logger `io.github.debajdutta.authserver.access` (`security/AccessLogFilter`).
+A whole sign-in, request by request:
+```
+GET  /oauth2/authorize -> 302 (8 ms) response_type=code client_id=postman scope=openid orders.read redirect=http://localhost:9000/login
+POST /login -> 302 (95 ms) redirect=http://localhost:9000/oauth2/authorize
+GET  /oauth2/authorize -> 302 (6 ms) response_type=code client_id=postman scope=openid orders.read redirect=https://oauth.pstmn.io/v1/callback
+POST /oauth2/token -> 200 (40 ms) grant_type=authorization_code client_id=postman
+```
+An authorization server handles secrets, so only `grant_type`, `response_type`, `client_id` and `scope` are logged;
+never `client_secret`, `code`, `code_verifier`, `refresh_token`, passwords or tokens. Redirects are shown without
+their query string (it carries the code); for HTTP Basic client authentication only the client id appears.
+
+**Security events (always on):** logger `io.github.debajdutta.authserver.audit` (`security/SecurityEventLog`):
+```
+INFO  Sign-in succeeded: user=paige
+WARN  Sign-in failed: user=paige reason=Bad credentials
+WARN  Authentication failed: principal=order-batch type=OAuth2ClientAuthenticationToken reason=...
+INFO  Access token issued: sub=paige client=postman grant=authorization_code aud=[order-service] scopes=[openid, orders.read] roles=[READER]
+```
+Who signed in, who failed (WARN: possible password guessing), and who received which rights for which API.
+Passwords and tokens are never logged.
+
+**Debug logging (off by default):** `SPRING_PROFILES_ACTIVE=debug ./mvnw spring-boot:run` loads
+[`application-debug.properties`](src/main/resources/application-debug.properties):
+
+| Logger | Level | Shows |
+|---|---|---|
+| `org.springframework.security` | DEBUG | which of the two filter chains handled a request, sign-in, sessions, CSRF |
+| `org.springframework.security.oauth2.server.authorization` | TRACE | authorize-request validation, client authentication, PKCE check, token generation, and the reason behind `invalid_client` / `invalid_grant` / `invalid_scope` |
+| `org.springframework.security.web.authentication` | DEBUG | form-login success and failure |
+| `org.springframework.web` | DEBUG | which endpoint handled the request |
+| `io.github.debajdutta.authserver` | DEBUG | our own code |
+
+**Safe logging (applies to everything above):**
+- **Log injection** (OWASP, CWE-117): values from outside (parameters, typed usernames, Basic-auth client ids, even
+  token claims) could contain line breaks and forge extra log lines: a false audit entry, a way to hide an attack
+  from monitoring, or a payload for a log viewer. Every logged value goes through `security/LogSafe`, which turns
+  control characters into `_` and caps the length; tests try to forge a line.
+- **Personal data:** usernames (`sub`) are personal data. Fine for demo users; in production decide retention and
+  access to logs, and consider logging a pseudonymous id (Entra's `oid`) instead of a name.
+- **Debug profile = local only:** at TRACE some loggers print SQL parameters and detailed request data. That's why
+  it's opt-in and should not run in production.
+
+
 ## Status
 
 - [x] Step 3.1: server skeleton, discovery document, public keys, `postman` client
@@ -204,4 +250,5 @@ order-service accepts the user tokens from step 3.6 on: use the order-service Po
 - [x] Step 3.5: roles in the access token (`OAuth2TokenCustomizer`)
 - [x] Step 3.8: application roles for clients (`order-batch` → READER)
 - [x] Step 3.9: audience (`aud` = the API, from the scopes) and `client_id` in access tokens
+- [x] Step 3.10: security event log (sign-ins, failures, issued tokens), debug profile
 - [ ] Users in a database

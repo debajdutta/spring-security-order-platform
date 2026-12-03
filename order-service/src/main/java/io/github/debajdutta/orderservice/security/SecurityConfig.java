@@ -12,6 +12,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 
@@ -46,6 +47,7 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  *     With no session and a token on each request, that attack does not apply.
  *   - No or invalid token (bad signature, expired, wrong issuer, not meant for this API) -> 401 with "WWW-Authenticate: Bearer".
  *     Valid token but role not allowed -> 403. Both as Problem Details JSON (ProblemDetailsSecurityHandlers).
+ *   - Every request is logged in one line by {@link AccessLogFilter} (caller, client app, roles, scopes, status).
  *   - The authenticated user is available to the rest of the app through the
  *     {@link org.springframework.security.core.context.SecurityContext SecurityContext}
  *     (SecurityContextActorProvider fills createdBy / updatedBy with the token's subject).
@@ -98,6 +100,8 @@ public class SecurityConfig {
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(tokenAuthenticationConverter()))
                         .authenticationEntryPoint(ProblemDetailsSecurityHandlers.unauthorized()))
+                // One INFO line per request (who, which app, rights, status), wrapping token validation and the rules
+                .addFilterBefore(new AccessLogFilter(), BearerTokenAuthenticationFilter.class)
                 // ...and for all other 401/403 decisions taken by the access rules above
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint(ProblemDetailsSecurityHandlers.unauthorized())

@@ -10,6 +10,7 @@ import org.springframework.security.oauth2.server.authorization.token.JwtEncodin
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 
 import java.util.List;
+import java.util.TreeSet;
 
 /**
  * Extra claims in the access tokens this server issues. Spring Authorization Server calls the
@@ -31,6 +32,9 @@ import java.util.List;
  *       ({@code FACTOR_PASSWORD}), which doesn't belong in an API token.</li>
  * </ul>
  * Roles are a snapshot taken when the token is issued: a role change applies with the next token.
+ *
+ * Every issued access token is logged once ({@link SecurityEventLog}): who, which client, grant, audience,
+ * scopes and roles; never the token itself.
  *
  * <h2>{@code aud} and {@code client_id}: which API the token is for, and which app asked</h2>
  * By default Spring Authorization Server puts the <em>client</em> in {@code aud}. But {@code aud} should name
@@ -84,6 +88,11 @@ public class TokenClaimsConfig {
 				context.getClaims().audience(audiences);
 			}
 			context.getClaims().claim("client_id", clientId);
+
+			SecurityEventLog.accessTokenIssued(context.getPrincipal().getName(), clientId,
+					context.getAuthorizationGrantType().getValue(),
+					audiences.isEmpty() ? List.of(clientId) : audiences,
+					new TreeSet<>(context.getAuthorizedScopes()), roles);
 		};
 	}
 }

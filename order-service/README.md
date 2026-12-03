@@ -116,6 +116,44 @@ Roles are taken from the token, so a role change at the auth-server applies with
 Upgrading from phase 2: the old user tables are no longer used. To remove them from MySQL:
 `DROP TABLE app_user_roles; DROP TABLE app_users;`
 
+## Logging
+
+**Access log (always on, INFO):** one line per API request, by `security/AccessLogFilter`:
+```
+GET  /api/v1/orders -> 200 (12 ms) sub=paige client=postman roles=[READER] scopes=[openid, orders.read]
+POST /api/v1/orders -> 403 (3 ms) sub=order-batch client=order-batch roles=[READER] scopes=[orders.read]
+GET  /api/v1/orders -> 401 (2 ms) sub=- reason="An error occurred while attempting to decode the Jwt: The aud claim is not valid"
+```
+- Who called (`sub`), through which app (`client_id`, or `azp` for Entra), with which rights, and the result. A 401
+  shows **why** the token was rejected (expired, wrong audience, bad signature), without debug logging.
+- Never logged: the token, request bodies, query strings. `/actuator/health` is skipped (probe noise).
+- Logger `io.github.debajdutta.orderservice.access` (raise to WARN to silence it).
+
+**Debug logging (off by default):** `SPRING_PROFILES_ACTIVE=debug ./start.sh --skip-tests` loads
+[`application-debug.properties`](src/main/resources/application-debug.properties):
+
+| Logger | Level | Shows |
+|---|---|---|
+| `org.springframework.security` | DEBUG | filter chain per request, `Authenticated token`, granted authorities, `Secured ...` or access denied, the discovery/JWKS fetch |
+| `org.springframework.security.oauth2.server.resource` | TRACE | bearer-token extraction, why a token was rejected |
+| `org.springframework.security.web.access`, `org.springframework.security.authorization` | TRACE | which URL rule matched, each authorization decision (scope, role) |
+| `org.springframework.web` | DEBUG | which controller method handled the request |
+| `org.hibernate.SQL` / `org.hibernate.orm.jdbc.bind` | DEBUG / TRACE | SQL (e.g. the ownership lookup) and its parameters |
+| `io.github.debajdutta.orderservice` | DEBUG | our own code |
+
+A single logger can also be raised with an environment variable, e.g. `LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_SECURITY=DEBUG ./start.sh`.
+
+**Safe logging (applies to everything above):**
+- **Log injection** (OWASP, CWE-117): values from outside (parameters, typed usernames, Basic-auth client ids, even
+  token claims) could contain line breaks and forge extra log lines: a false audit entry, a way to hide an attack
+  from monitoring, or a payload for a log viewer. Every logged value goes through `security/LogSafe`, which turns
+  control characters into `_` and caps the length; tests try to forge a line.
+- **Personal data:** usernames (`sub`) are personal data. Fine for demo users; in production decide retention and
+  access to logs, and consider logging a pseudonymous id (Entra's `oid`) instead of a name.
+- **Debug profile = local only:** at TRACE some loggers print SQL parameters and detailed request data. That's why
+  it's opt-in and should not run in production.
+
+
 ## API
 
 Base path: `/api/v1`. Request and response bodies are JSON.

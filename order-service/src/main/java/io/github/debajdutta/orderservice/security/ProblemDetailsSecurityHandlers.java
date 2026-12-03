@@ -33,6 +33,7 @@ final class ProblemDetailsSecurityHandlers {
         BearerTokenAuthenticationEntryPoint bearerChallenge = new BearerTokenAuthenticationEntryPoint();
         bearerChallenge.setRealmName("order-service");
         return (request, response, ex) -> {
+            request.setAttribute(AccessLogFilter.AUTH_ERROR_ATTRIBUTE, ex.getMessage());   // for the access log
             bearerChallenge.commence(request, response, ex);
             write(request, response, 401, "Unauthorized",
                     "Authentication is required: send a valid access token (Authorization: Bearer <token>).");
