@@ -6,9 +6,10 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 
 **Stack:** Java 21 · Spring Boot 4.2 (Spring Framework 7) · Spring Security 7 · Spring Authorization Server · Spring Data JPA / Hibernate · MySQL 8 · Maven
 
-> **Phase 3 in progress (this branch):** [`auth-server`](auth-server/) issues JWTs, and order-service is now an
-> OAuth2 resource server that accepts them (no more HTTP Basic) and checks the app's scopes and the user's roles.
-> Backend jobs call it with Client Credentials and application roles, and tokens are audience-restricted (`aud`).
+> **Phase 3 complete (`v0.3.0-phase3`):** an own authorization server ([`auth-server`](auth-server/)) issues JWTs;
+> order-service is an OAuth2 resource server that checks the app's **scope** and the user's **role** per endpoint,
+> keeps its **ownership** rule, accepts only tokens meant for it (**audience**), and lets backend jobs in with
+> **application roles**. Both services log every request and security event. Next: phase 4, Microsoft Entra ID.
 
 ## Services
 
@@ -27,7 +28,7 @@ Phase 2 (tags up to `v0.2.0-phase2`): order-service checked passwords itself:
 client ──HTTP Basic──▶ order-service ──▶ MySQL (orders, users)
 ```
 
-Phase 3 (now): the auth-server owns users and passwords; order-service only validates tokens:
+Phase 3 (tags from `phase3-step0`, `v0.3.0-phase3`): the auth-server owns users and passwords; order-service only validates tokens:
 
 ```
 client ──1. sign in, get JWT──▶ auth-server (:9000)
@@ -99,6 +100,7 @@ and the auth-server in `auth-server/`.
 | `phase3-step8` | Service-to-service: application roles for clients (`order-batch` → READER in its client-credentials token), so a backend job passes the same rules as users; no change in order-service | Postman "as order-batch": token without sign-in, GET 200, POST 403 | [step 3.8](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step7...phase3-step8) |
 | `phase3-step9` | Audience: access tokens name the API they're for (`aud: ["order-service"]`, from the scopes) and the app that asked (`client_id`); order-service rejects tokens meant for other APIs | Decode a new token; or start order-service with `AUTH_AUDIENCE=payments-service` → 401 | [step 3.9](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step8...phase3-step9) |
 | `phase3-step10` | Logging: access logs in both services (order-service: caller, client, rights, status, 401 reason; auth-server: each step of the sign-in and token flow, secrets never logged); auth-server security events (sign-ins, failures, issued tokens); `debug` profile in both with the framework loggers to raise | Run a few Postman requests and watch both consoles; `SPRING_PROFILES_ACTIVE=debug` for detail | [step 3.10](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step9...phase3-step10) |
+| `v0.3.0-phase3` | Phase 3 complete: final READMEs and cleanup. **The version to check out to try phase 3** | Everything above, in one version | [wrap-up](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step10...v0.3.0-phase3) |
 
 Notes for older tags:
 - **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
@@ -110,22 +112,14 @@ Notes for older tags:
 - [x] **Phase 1:** REST API, search, versioning, error handling, tests, Postman collection
 - [x] **Phase 2: Spring Security fundamentals:** HTTP Basic, users and roles in the database (BCrypt), per-endpoint authorization with a role hierarchy, method security and an ownership rule, 401/403 as Problem Details
   - [x] *Side track 6b (optional, done on branch `assignment/6b-argon2`, tag `phase2-side-6b`, **not merged**):* migrate password hashing from BCrypt to Argon2id without password resets: Argon2id becomes the default for new hashes, existing `{bcrypt}` hashes keep working and are re-hashed on each user's next successful login
-- [ ] **Phase 3: Own token issuer** *(in progress)*: an `auth-server` built on Spring Authorization Server issues JWTs for the same users; order-service becomes an OAuth2 resource server
-  - [x] Repository split into `order-service/` and `auth-server/`
-  - [x] Step 3.1: auth-server skeleton (discovery document, public keys, `postman` client)
-  - [x] Step 3.2: Client Credentials client `order-batch`, first signed JWT
-  - [x] Step 3.3: users and sign-in page on the auth-server (in memory)
-  - [x] Step 3.4: Postman token for a user (Authorization Code + PKCE), `/userinfo`
-  - [x] Step 3.5: roles in the access token
-  - [x] Step 3.6: order-service as OAuth2 resource server (tokens instead of HTTP Basic)
-  - [x] Step 3.7: scopes + roles together (the app's grant AND the user's role)
-  - [x] Step 3.8: service-to-service call (client credentials + application roles)
-  - [x] Step 3.9: audience (`aud`) check: tokens name the API they're for; order-service accepts only its own
-  - [x] Step 3.10: logging in both services (access log, security events, debug profile)
-  - [ ] Wrap-up: Javadoc pass, cleanup, READMEs → merge to `main`, tag `v0.3.0-phase3`
-  - [ ] Users, clients and authorizations in a database; persistent signing key
+- [x] **Phase 3: Own token issuer:** an `auth-server` (Spring Authorization Server) issues JWTs; order-service is an OAuth2 resource server
+  - Clients for a user (Authorization Code + PKCE, Postman) and for a backend job (Client Credentials, application roles)
+  - Roles in the token; every order endpoint needs the app's scope **and** the user's role; ownership rule unchanged
+  - Audience-restricted tokens (`aud` = the API) and `client_id`
+  - Access logs and security events in both services, safe against log injection
 - [ ] **Phase 4: Microsoft Entra ID:** the resource server trusts Entra instead (or as well); users, roles and consent are managed in Entra
 - [ ] *Side track (planned): business rules and data-level access rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer and list filtering by region/team; after phase 3
+- [ ] auth-server persistence: users, clients and authorizations in a database; a persistent signing key
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)
 - [ ] OpenAPI documentation
 - [ ] Containers (docker-compose for both services and MySQL) and a CI pipeline

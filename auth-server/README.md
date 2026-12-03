@@ -5,7 +5,7 @@ Our own **OAuth2 / OpenID Connect authorization server**, built with Spring Auth
 validates those tokens instead of checking passwords itself. A separate service with its own build,
 port (**9000**) and, later, its own database.
 
-Part of [**spring-security-order-platform**](../README.md) (phase 3). See the root README for the overview and roadmap.
+Part of [**spring-security-order-platform**](../README.md) (built in phase 3). See the root README for the overview and roadmap.
 
 ## Run
 
@@ -20,7 +20,7 @@ cd auth-server
 |---|---|
 | <http://localhost:9000/.well-known/openid-configuration> | **Discovery document**: the issuer and every endpoint URL. Clients and resource servers read this to configure themselves. |
 | <http://localhost:9000/oauth2/jwks> | **Public keys** (JWKS). Resource servers use them to verify token signatures. The private key never leaves this server. |
-| `/oauth2/authorize`, `/oauth2/token` | Where the sign-in flow starts and where tokens are issued (used in later steps) |
+| `/oauth2/authorize`, `/oauth2/token` | Where the sign-in flow starts and where tokens are issued |
 
 The signing key is generated at startup and kept in memory, so it changes on every restart and
 tokens issued before a restart become invalid. Fine for development; a real server loads a persistent key.
@@ -38,8 +38,7 @@ Held in memory for now (`security/UsersConfig`), password `password` (override w
 | `noah` | *(none)* | can sign in, but is allowed nothing |
 
 The auth-server decides which roles a user **has**; order-service decides what a role may **do**.
-Roles are not in tokens yet (a later step). Until order-service switches to tokens, it still has its own
-copy of these users for HTTP Basic.
+The roles travel to the API inside the access token (see [Roles in the access token](#roles-in-the-access-token)).
 
 Unlike order-service, the auth-server uses a **session** and keeps **CSRF protection on**: the login form is a
 browser page with a session cookie. The session is also what makes single sign-on work: once signed in, the next
@@ -193,7 +192,7 @@ issues refresh tokens only to clients that authenticate. When the access token e
 session usually skips the login page.
 
 The **Client token** folder runs the Client Credentials flow for `order-batch` (and its two error cases).
-order-service accepts the user tokens from step 3.6 on: use the order-service Postman collection.
+To call the orders API with these tokens, use the order-service Postman collection.
 
 ## Logging
 
@@ -241,14 +240,13 @@ Passwords and tokens are never logged.
   it's opt-in and should not run in production.
 
 
-## Status
+## Features
 
-- [x] Step 3.1: server skeleton, discovery document, public keys, `postman` client
-- [x] Step 3.2: `order-batch` client, Client Credentials flow, first real token
-- [x] Step 3.3: users (in memory) and sign-in page; authorization codes for `postman`
-- [x] Step 3.4: Postman gets a user token (Authorization Code + PKCE) and calls `/userinfo`
-- [x] Step 3.5: roles in the access token (`OAuth2TokenCustomizer`)
-- [x] Step 3.8: application roles for clients (`order-batch` → READER)
-- [x] Step 3.9: audience (`aud` = the API, from the scopes) and `client_id` in access tokens
-- [x] Step 3.10: security event log (sign-ins, failures, issued tokens), debug profile
-- [ ] Users in a database
+- OAuth 2.0 / OpenID Connect provider: discovery document, public keys (JWKS), authorize and token endpoints, `/userinfo`
+- Clients: `postman` (public, Authorization Code + PKCE) and `order-batch` (confidential, Client Credentials)
+- Users with roles (in memory, BCrypt) and a sign-in page; single sign-on through the login session
+- Access tokens carry the user's roles, or a client's **application roles**; **audience** = the API owning the
+  scopes, plus `client_id`
+- Logging: access log (secrets never logged), security events (sign-ins, failures, issued tokens), `debug` profile
+
+Next: users, clients and authorizations in a database; a persistent signing key (see the [roadmap](../README.md#roadmap)).

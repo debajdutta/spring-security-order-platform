@@ -18,7 +18,7 @@ import org.springframework.security.provisioning.InMemoryUserDetailsManager;
  * which is this {@link UserDetailsService} bean. Clients ({@code postman}, {@code order-batch}) are
  * configured separately, in {@code application.properties}.
  * <p>
- * Demo personas, held in memory for now (a database comes in a later step):
+ * Demo personas, held in memory (storing users in a database is on the roadmap):
  * <pre>
  *   paige  READER   read orders
  *   penn   WRITER   create orders, change the ones he created
