@@ -1,0 +1,355 @@
+{
+  "info": {
+    "_postman_id": "84bbbc4e-4b1c-4feb-82f8-5eaa30a38c40",
+    "name": "auth-server (Spring Authorization Server)",
+    "description": "Requests against the local authorization server (http://localhost:9000).\n\nUser token (Authorization Code + PKCE): open the collection's Authorization tab and click **Get New Access Token**. Postman generates a fresh code_verifier and code_challenge, opens the browser at /oauth2/authorize, you sign in (paige, penn, ada or noah / password), Postman catches the code on its callback URL and exchanges it with the verifier at /oauth2/token. Click **Use Token**, then send 'UserInfo (signed-in user)'.\n\nNote: the postman client is public (no secret), so the server issues no refresh token; when the 5-minute access token expires, get a new one (the browser session usually skips the login page).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "oauth2",
+    "oauth2": [
+      {
+        "key": "tokenName",
+        "value": "auth-server user token",
+        "type": "string"
+      },
+      {
+        "key": "grant_type",
+        "value": "authorization_code_with_pkce",
+        "type": "string"
+      },
+      {
+        "key": "authUrl",
+        "value": "{{authServer}}/oauth2/authorize",
+        "type": "string"
+      },
+      {
+        "key": "accessTokenUrl",
+        "value": "{{authServer}}/oauth2/token",
+        "type": "string"
+      },
+      {
+        "key": "clientId",
+        "value": "postman",
+        "type": "string"
+      },
+      {
+        "key": "scope",
+        "value": "openid profile orders.read orders.write",
+        "type": "string"
+      },
+      {
+        "key": "redirect_uri",
+        "value": "https://oauth.pstmn.io/v1/callback",
+        "type": "string"
+      },
+      {
+        "key": "useBrowser",
+        "value": true,
+        "type": "boolean"
+      },
+      {
+        "key": "challengeAlgorithm",
+        "value": "S256",
+        "type": "string"
+      },
+      {
+        "key": "state",
+        "value": "{{$randomUUID}}",
+        "type": "string"
+      },
+      {
+        "key": "client_authentication",
+        "value": "body",
+        "type": "string"
+      },
+      {
+        "key": "addTokenTo",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Public metadata",
+      "item": [
+        {
+          "name": "Discovery document",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{authServer}}/.well-known/openid-configuration",
+              "host": [
+                "{{authServer}}"
+              ],
+              "path": [
+                ".well-known",
+                "openid-configuration"
+              ]
+            },
+            "description": "OIDC discovery: issuer and all endpoint URLs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('issuer', () => pm.expect(pm.response.json().issuer).to.eql(pm.environment.get('authServer')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Public keys (JWKS)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{authServer}}/oauth2/jwks",
+              "host": [
+                "{{authServer}}"
+              ],
+              "path": [
+                "oauth2",
+                "jwks"
+              ]
+            },
+            "description": "Public keys that verify token signatures. Compare kid with a token's header.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('has an RSA key', () => pm.expect(pm.response.json().keys[0].kty).to.eql('RSA'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "User token (Authorization Code + PKCE)",
+      "item": [
+        {
+          "name": "UserInfo (signed-in user)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{authServer}}/userinfo",
+              "host": [
+                "{{authServer}}"
+              ],
+              "path": [
+                "userinfo"
+              ]
+            },
+            "description": "OIDC UserInfo, called with the user's access token (inherits the collection's OAuth 2.0 auth). Get a token first: collection → Authorization → Get New Access Token.\nExpect 200 with sub = the user you signed in as; without a token, 401."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 with sub', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().sub).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Client token (Client Credentials)",
+      "item": [
+        {
+          "name": "Token for order-batch",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{authServer}}/oauth2/token",
+              "host": [
+                "{{authServer}}"
+              ],
+              "path": [
+                "oauth2",
+                "token"
+              ]
+            },
+            "description": "Back channel only: the order-batch client authenticates with its id and secret (HTTP Basic) and gets a token for itself (sub = order-batch). The test stores it in batchAccessToken.",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{batchClientId}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{batchClientSecret}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials",
+                  "type": "text"
+                },
+                {
+                  "key": "scope",
+                  "value": "orders.read",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('token issued', () => pm.response.to.have.status(200));",
+                  "pm.environment.set('batchAccessToken', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wrong secret → 401 invalid_client",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{authServer}}/oauth2/token",
+              "host": [
+                "{{authServer}}"
+              ],
+              "path": [
+                "oauth2",
+                "token"
+              ]
+            },
+            "description": "Same request with a wrong secret.",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{batchClientId}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "wrong-secret",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 invalid_client', () => { pm.response.to.have.status(401); pm.expect(pm.response.json().error).to.eql('invalid_client'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Scope not allowed → 400 invalid_scope",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{authServer}}/oauth2/token",
+              "host": [
+                "{{authServer}}"
+              ],
+              "path": [
+                "oauth2",
+                "token"
+              ]
+            },
+            "description": "order-batch is registered for orders.read only.",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{batchClientId}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{batchClientSecret}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials",
+                  "type": "text"
+                },
+                {
+                  "key": "scope",
+                  "value": "orders.write",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 invalid_scope', () => { pm.response.to.have.status(400); pm.expect(pm.response.json().error).to.eql('invalid_scope'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,283 @@
+# order-service
+
+The orders REST API of [**spring-security-order-platform**](../README.md), a learning and portfolio
+project built in phases. This service holds the business features (orders, status lifecycle, search)
+and is secured with Spring Security as an **OAuth2 resource server**: it accepts signed JWT access tokens
+from [`auth-server`](../auth-server/), checks the user's roles from the token, and keeps method-level
+ownership rules. It stores no users or passwords. (Phase 2 used HTTP Basic with users in the database:
+see the tags up to `v0.2.0-phase2`.)
+
+See the [root README](../README.md) for the platform overview, the phases, tags and the roadmap.
+
+**Stack:** Java 21 · Spring Boot 4.2 (Spring Framework 7) · Spring Security 7 · Spring Data JPA / Hibernate · MySQL 8 · H2 (tests) · Lombok · Maven
+
+## Features
+
+- **Secured with Spring Security (OAuth2 resource server):** JWT access tokens from the auth-server, verified with its public keys; roles from the token's `roles` claim; per-endpoint role rules with a role hierarchy, and a method-level **ownership rule** (writers change only their own orders)
+- CRUD API for orders with a **status lifecycle** enforced in the domain (`CREATED → CONFIRMED → SHIPPED → DELIVERED`, or `→ CANCELLED`)
+- **Search endpoint** with its own API vocabulary, explicit request/response mapping and a hand-written JPQL query
+- **API versioning** in the URL (`/api/v1/...`) using Spring Framework 7's built-in support
+- **Consistent errors** as RFC 9457 Problem Details (400 validation, 404, 409 business rules and concurrent edits)
+- **Optimistic locking** (`@Version`) so concurrent updates can't silently overwrite each other
+- **Actuator** endpoints for health (including DB), info, metrics and mappings
+- **100 sample orders** generated on startup for realistic testing
+- **Integration tests** against an in-memory database (business rules, search, and the full access policy with tokens), plus a Postman collection
+
+## Quick start
+
+Prerequisites: JDK 21, MySQL 8 reachable on `localhost:3306` (Docker is fine), and the [auth-server](../auth-server/) running on port 9000 (it issues the tokens).
+
+```bash
+# 1. Create the database (once). Run in your MySQL container/client as root:
+#    CREATE DATABASE IF NOT EXISTS orders_db;
+#    Optional but recommended - a dedicated app user instead of root:
+#    CREATE USER 'orders_app'@'%' IDENTIFIED BY '<password>';
+#    GRANT ALL PRIVILEGES ON orders_db.* TO 'orders_app'@'%';
+
+# 2. Configure credentials (git-ignored file)
+cd order-service
+cp .env.example .env.local      # then edit DB_USERNAME / DB_PASSWORD
+
+# 3. Run tests, then start the app on http://localhost:8080
+./start.sh                      # or: ./start.sh --skip-tests
+```
+
+Tables are created automatically and the orders table is topped up to 100 sample orders. Every API call needs an access
+token from the auth-server (see [Security](#security)); users sign in there.
+
+Check it is up: <http://localhost:8080/actuator/health> should report `"status":"UP"` with the database `UP`.
+
+**Postman:** import both files in [`postman/`](postman/) and select the **order-service local** environment. The collection uses
+OAuth 2.0: in its **Authorization** tab click **Get New Access Token**, sign in as `ada` / `password`, then **Use Token**.
+The **Security** folder has a subfolder per user (paige, noah, penn, ada), each with its own token; to switch user, sign out
+at <http://localhost:9000/logout> first. If the browser stops at "Your call is authenticated", allow pop-ups for `oauth.pstmn.io`.
+
+## Security
+
+order-service is an OAuth2 **resource server**: it never sees passwords. Users sign in at the
+[auth-server](../auth-server/), which issues a signed JWT access token; every request carries it as
+`Authorization: Bearer <token>`. The API is **stateless** (no session, CSRF protection off).
+
+**How a token is checked** (Spring Security, configured by `spring.security.oauth2.resourceserver.jwt.issuer-uri`):
+1. On the first request, read the issuer's discovery document and download its public keys (JWKS).
+2. Verify the token's signature with the key named by its `kid`, then the issuer (`iss`), the expiry (`exp`) and the
+   **audience** (`aud` must contain `order-service`).
+3. Build the user: name = the token's `sub` (e.g. `penn`, recorded as `createdBy`), authorities from `security/TokenAuthorities`:
+   `roles: ["WRITER"]` → `ROLE_WRITER`, `scope` → `SCOPE_orders.read`, ...
+4. Apply the access rules below.
+
+**Audience check.** `spring.security.oauth2.resourceserver.jwt.audiences=order-service` (env `AUTH_AUDIENCE`): a token
+issued for another API, even by the same auth-server, gets **401** `invalid_token`. Why this matters when many services
+trust one issuer: see [Audience](../auth-server/README.md#audience-which-api-a-token-is-for).
+*Try it:* `AUTH_AUDIENCE=payments-service ./start.sh --skip-tests` → every token is rejected
+(`WWW-Authenticate: Bearer error="invalid_token", ...`). The automated tests build tokens with `jwt()`, which skips the
+decoder where this check lives, so this manual run is the proof.
+
+**Demo users** (defined in the auth-server; password `password`):
+
+| User | Role | Can |
+|---|---|---|
+| `paige` | READER | list, get, search |
+| `penn` | WRITER | + create; replace / change status of **orders he created** |
+| `ada` | ADMIN | everything: change any order, delete, actuator details |
+| `noah` | *(none)* | nothing (403) |
+
+**Access rules** (`security/SecurityConfig`, first match wins; role hierarchy ADMIN ⊃ WRITER ⊃ READER). Order endpoints
+need **both** a scope (what the client app was granted) **and** a role (what the user may do):
+
+| Request | Scope (the app) | Role (the user) | Data rule |
+|---|---|---|---|
+| `/actuator/health` | — | public | — |
+| other `/actuator/**` | — | ADMIN | — |
+| `GET /api/v1/orders/**` (list, get, search) | `orders.read` | READER | — |
+| `POST /api/v1/orders` | `orders.write` | WRITER | — |
+| `PUT`, `PATCH /api/v1/orders/**` | `orders.write` | WRITER | the user created the order (or is ADMIN) |
+| `DELETE /api/v1/orders/**` | `orders.write` | ADMIN | — |
+| anything else | denied | | |
+
+Examples: penn (WRITER) using an app granted only `orders.read` can read but not create (**403**: the app may not);
+paige (READER) using an app granted `orders.write` can't create either (**403**: the user may not).
+
+The ownership rule is method-level: `@PreAuthorize("hasRole('ADMIN') or @orderAccess.isCreator(#id, authentication)")`
+on `OrderService`, because it needs the order's data.
+
+**Services (no user).** A backend job calls with a Client Credentials token: `sub` = its client id, its scopes,
+and the **application role** the auth-server assigned to it (`order-batch` → READER). The same rules apply, so
+order-batch can read but not write; a client without an application role gets 403. Why this is standard practice:
+see [Application roles](../auth-server/README.md#application-roles-tokens-for-services-not-people).
+
+**Responses:** no token, or an invalid or expired one → **401** with `WWW-Authenticate: Bearer` (plus `error="invalid_token"`
+when a token was rejected); a valid token whose scope or role doesn't allow the call → **403**. Both use the same Problem Details
+JSON as other errors.
+
+Roles are taken from the token, so a role change at the auth-server applies with the user's next token (tokens live
+5 minutes). After an auth-server restart its signing key changes and older tokens get 401: get a new one.
+
+Upgrading from phase 2: the old user tables are no longer used. To remove them from MySQL:
+`DROP TABLE app_user_roles; DROP TABLE app_users;`
+
+## Logging
+
+**Access log (always on, INFO):** one line per API request, by `security/AccessLogFilter`:
+```
+GET  /api/v1/orders -> 200 (12 ms) sub=paige client=postman roles=[READER] scopes=[openid, orders.read]
+POST /api/v1/orders -> 403 (3 ms) sub=order-batch client=order-batch roles=[READER] scopes=[orders.read]
+GET  /api/v1/orders -> 401 (2 ms) sub=- reason="An error occurred while attempting to decode the Jwt: The aud claim is not valid"
+```
+- Who called (`sub`), through which app (`client_id`, or `azp` for Entra), with which rights, and the result. A 401
+  shows **why** the token was rejected (expired, wrong audience, bad signature), without debug logging.
+- Never logged: the token, request bodies, query strings. `/actuator/health` is skipped (probe noise).
+- Logger `io.github.debajdutta.orderservice.access` (raise to WARN to silence it).
+
+**Debug logging (off by default):** `SPRING_PROFILES_ACTIVE=debug ./start.sh --skip-tests` loads
+[`application-debug.properties`](src/main/resources/application-debug.properties):
+
+| Logger | Level | Shows |
+|---|---|---|
+| `org.springframework.security` | DEBUG | filter chain per request, `Authenticated token`, granted authorities, `Secured ...` or access denied, the discovery/JWKS fetch |
+| `org.springframework.security.oauth2.server.resource` | TRACE | bearer-token extraction, why a token was rejected |
+| `org.springframework.security.web.access`, `org.springframework.security.authorization` | TRACE | which URL rule matched, each authorization decision (scope, role) |
+| `org.springframework.web` | DEBUG | which controller method handled the request |
+| `org.hibernate.SQL` / `org.hibernate.orm.jdbc.bind` | DEBUG / TRACE | SQL (e.g. the ownership lookup) and its parameters |
+| `io.github.debajdutta.orderservice` | DEBUG | our own code |
+
+A single logger can also be raised with an environment variable, e.g. `LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_SECURITY=DEBUG ./start.sh`.
+
+**Safe logging (applies to everything above):**
+- **Log injection** (OWASP, CWE-117): values from outside (parameters, typed usernames, Basic-auth client ids, even
+  token claims) could contain line breaks and forge extra log lines: a false audit entry, a way to hide an attack
+  from monitoring, or a payload for a log viewer. Every logged value goes through `security/LogSafe`, which turns
+  control characters into `_` and caps the length; tests try to forge a line.
+- **Personal data:** usernames (`sub`) are personal data. Fine for demo users; in production decide retention and
+  access to logs, and consider logging a pseudonymous id (Entra's `oid`) instead of a name.
+- **Debug profile = local only:** at TRACE some loggers print SQL parameters and detailed request data. That's why
+  it's opt-in and should not run in production.
+
+
+## API
+
+Base path: `/api/v1`. Request and response bodies are JSON.
+
+| Method | Path | Purpose | Success | Errors |
+|---|---|---|---|---|
+| GET | `/orders?status=&page=&size=&sort=` | List orders (paged, optional status filter) | 200 | 400 |
+| GET | `/orders/{id}` | Get one order | 200 | 404 |
+| POST | `/orders` | Create an order | 201 + `Location` | 400 |
+| PUT | `/orders/{id}` | Replace editable fields (only while `CREATED`) | 200 | 400, 404, 409 |
+| PATCH | `/orders/{id}/status` | Change status (`{"status":"CONFIRMED"}`) | 200 | 400, 404, 409 |
+| DELETE | `/orders/{id}` | Delete an order | 204 | 404 |
+| GET | `/orders/search?...` | Search with filters, sorting and paging (below) | 200 | 400 |
+
+Create request example:
+
+```json
+{ "customerName": "Jane Doe", "product": "27-inch Monitor", "quantity": 2, "unitPrice": 249.99 }
+```
+
+Ops endpoints (not versioned): `/actuator/health`, `/actuator/info`, `/actuator/metrics`, `/actuator/mappings`.
+
+### Search
+
+`GET /api/v1/orders/search` deliberately uses an API vocabulary that differs from the database model,
+and translates it explicitly:
+
+| Parameter | Meaning | Notes |
+|---|---|---|
+| `customer` | customer name contains | case-insensitive; `%` and `_` are matched literally |
+| `item` | product name contains | case-insensitive |
+| `state` | `open` (CREATED + CONFIRMED), `in_transit`, `delivered`, `cancelled` | coarser than the internal status |
+| `minTotal`, `maxTotal` | order total range | total = quantity × unit price (computed) |
+| `placedFrom`, `placedTo` | date range, e.g. `2026-11-01` | UTC calendar days, both inclusive |
+| `orderBy` | `placed` (default), `total`, `customer`, `item` | whitelist; anything else is a 400 |
+| `direction` | `asc` or `desc` (default) | |
+| `limit`, `offset` | page size 1-100 (default 20), offset ≥ 0 | |
+
+Example: `/api/v1/orders/search?state=open&minTotal=200&orderBy=total&direction=desc&limit=10`
+
+The response contains `results[]` (orderNumber, customer, item, quantity, total, state, placedOn, href),
+`paging` (offset, limit, totalMatches, hasMore) and the applied `sort`. All invalid parameters are reported together in one 400.
+
+### Errors
+
+Every error uses the same Problem Details shape:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Validation error",
+  "status": 400,
+  "detail": "Request validation failed",
+  "instance": "/api/v1/orders",
+  "errors": { "quantity": "must be greater than or equal to 1" }
+}
+```
+
+### Versioning
+
+The version is part of the path (`/api/v1/...`) and each handler declares the version it serves,
+e.g. `@GetMapping(path = "/{id}", version = "1")`, so a v2 handler can be added next to v1 later.
+Unsupported versions such as `/api/v2/...` return 400. See `config/ApiVersioningConfig`.
+
+## Design
+
+```
+io.github.debajdutta.orderservice
+├── order
+│   ├── domain/       Order entity, OrderStatus (lifecycle rules)
+│   ├── dto/          Request/response records with Bean Validation
+│   ├── repository/   Spring Data JPA repository
+│   ├── service/      Business logic and transactions
+│   ├── web/          REST controller
+│   └── search/       Search feature as a vertical slice (see below)
+├── common
+│   ├── exception/    Exceptions + GlobalExceptionHandler (Problem Details)
+│   └── web/          PageResponse, CurrentActorProvider
+├── security/         SecurityConfig (rules), TokenAuthorities (token → roles/scopes), Roles, OrderAccess (ownership), actor, 401/403 handlers
+└── config/           API versioning, sample data
+```
+
+Key decisions:
+
+- **DTOs, not entities, over HTTP.** Records with Bean Validation for requests and responses; the JPA entity never leaves the service layer.
+- **CRUD is layered; search is a vertical slice.** `order/search` holds everything the search feature needs: controller, request and response types, mappers, API vocabulary and its own `EntityManager` query. Only the controller and request/response types are public; the rest is package-private, so the compiler enforces the boundary. It shares only the `Order` entity with the rest of the app.
+- **Explicit mapping in search.** `request (API terms) → criteria (domain terms) → JPQL → entities → response (API terms)`. Every filter value is a bound parameter, and sorting only uses whitelisted expressions, so user input never reaches the SQL text.
+- **Rules live in the domain.** Allowed status transitions are defined on `OrderStatus`; only `CREATED` orders can be edited.
+- **Security added without touching business code.** `createdBy`/`updatedBy` come from the `CurrentActorProvider` interface; its implementation reads the authenticated user from Spring Security's `SecurityContext`.
+- **Two levels of authorization.** URL rules in `SecurityConfig` are the coarse gate (role per endpoint, deny by default); `@PreAuthorize` on service methods handles rules that need data (ownership).
+- **Identity from the token.** The API keeps no users: the authorization server decides who someone is and which roles they have; the API decides what a role may do. `TokenAuthorities` is the one place that knows where roles appear in a token, so trusting another identity provider means adapting that class.
+
+## Configuration
+
+Settings are in `src/main/resources/application.properties`; database values come from environment variables
+(loaded from `.env.local` by `start.sh`).
+
+| Variable / property | Default | Purpose |
+|---|---|---|
+| `DB_HOST`, `DB_PORT`, `DB_NAME` | `localhost`, `3306`, `orders_db` | MySQL location |
+| `DB_USERNAME` | `orders_app` | MySQL user |
+| `DB_PASSWORD` | *(none, required)* | MySQL password |
+| `app.seed-data` | `true` | Generate sample orders on startup |
+| `app.seed-order-count` | `100` | Number of orders to top the table up to |
+| `AUTH_ISSUER_URI` | `http://localhost:9000` | The authorization server whose tokens are accepted |
+
+Sample data is deterministic and existing rows are never changed. To regenerate: `TRUNCATE TABLE orders;` and restart.
+
+## Testing
+
+```bash
+cd order-service
+./mvnw test
+```
+
+Tests use an in-memory H2 database in MySQL mode, so no database server is needed.
+They cover CRUD, validation, status rules, paging, versioning, actuator health and every search filter and error case.
+`OrderSecurityIntegrationTest` covers the access policy end to end with access tokens (built by spring-security-test's
+`jwt()`, with a subject, scopes and a `roles` claim, run through the real `TokenAuthorities` converter): 401 for no or
+invalid tokens, scope AND role per endpoint (e.g. a writer through a read-only app), role hierarchy, deny-by-default, and
+the ownership rule. `TokenAuthoritiesTest` checks the claim mapping.
+Business tests run as a mock admin. No auth-server is needed to run the tests.
+
+## History and roadmap
+
+This service was built in tagged steps (phase 1: the API, phase 2: Spring Security). The tag list with
+diffs, notes for older tags and the roadmap are in the [root README](../README.md#how-to-follow-along).
