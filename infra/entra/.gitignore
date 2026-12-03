@@ -1,0 +1,10 @@
+# Terraform working files and state: the state contains the batch client secret and test-user passwords
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfplan
+# Your tenant-specific values
+terraform.tfvars
+# Generated local config (IDs, secrets, passwords)
+generated/

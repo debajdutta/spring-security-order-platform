@@ -11,6 +11,10 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 > keeps its **ownership** rule, accepts only tokens meant for it (**audience**), and lets backend jobs in with
 > **application roles**. Both services log every request and security event. Next: phase 4, Microsoft Entra ID.
 
+> **Phase 4 in progress (this branch):** Microsoft Entra ID. The Entra setup (API, scopes, app roles, clients, consent,
+> test users) is created with Terraform in [`infra/entra`](infra/entra/); order-service will trust Entra next to the
+> local auth-server.
+
 ## Services
 
 | Service | Port | What it does | README |
@@ -61,7 +65,9 @@ Postman: import the files in [`order-service/postman/`](order-service/postman/) 
 spring-security-order-platform/
 ├── README.md          this file: platform overview, phases, tags, roadmap
 ├── order-service/     orders API (Maven project, Postman collection, start.sh)
-└── auth-server/       authorization server (Maven project)
+├── auth-server/       authorization server (Maven project)
+└── infra/
+    └── entra/         Terraform: the Microsoft Entra ID setup for phase 4 (app registrations, roles, test users)
 ```
 
 ## How to follow along
@@ -101,6 +107,7 @@ and the auth-server in `auth-server/`.
 | `phase3-step9` | Audience: access tokens name the API they're for (`aud: ["order-service"]`, from the scopes) and the app that asked (`client_id`); order-service rejects tokens meant for other APIs | Decode a new token; or start order-service with `AUTH_AUDIENCE=payments-service` → 401 | [step 3.9](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step8...phase3-step9) |
 | `phase3-step10` | Logging: access logs in both services (order-service: caller, client, rights, status, 401 reason; auth-server: each step of the sign-in and token flow, secrets never logged); auth-server security events (sign-ins, failures, issued tokens); `debug` profile in both with the framework loggers to raise | Run a few Postman requests and watch both consoles; `SPRING_PROFILES_ACTIVE=debug` for detail | [step 3.10](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step9...phase3-step10) |
 | `v0.3.0-phase3` | Phase 3 complete: final READMEs and cleanup. **The version to check out to try phase 3** | Everything above, in one version | [wrap-up](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step10...v0.3.0-phase3) |
+| `phase4-step1` | Entra ID as code: Terraform in `infra/entra` creates the API (scopes `Orders.Read`/`Orders.Write`, app roles, v2 tokens), the Postman and batch clients with consent, and test users; writes git-ignored local config | `terraform apply`, then check the Entra admin center ([infra/entra/README.md](infra/entra/README.md)) | [step 4.1](https://github.com/debajdutta/spring-security-order-platform/compare/v0.3.0-phase3...phase4-step1) |
 
 Notes for older tags:
 - **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
@@ -117,7 +124,9 @@ Notes for older tags:
   - Roles in the token; every order endpoint needs the app's scope **and** the user's role; ownership rule unchanged
   - Audience-restricted tokens (`aud` = the API) and `client_id`
   - Access logs and security events in both services, safe against log injection
-- [ ] **Phase 4: Microsoft Entra ID:** the resource server trusts Entra instead (or as well); users, roles and consent are managed in Entra
+- [ ] **Phase 4: Microsoft Entra ID** *(in progress)*: the resource server trusts Entra as well; users, roles and consent are managed in Entra
+  - [x] Step 4.1: Entra setup as code (Terraform, `infra/entra`)
+  - [ ] First Entra token in Postman; order-service `entra` profile (claims adapter, `oid` as user); all users through Entra; service-to-service with an application permission; both issuers at once
 - [ ] *Side track (planned): business rules and data-level access rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer and list filtering by region/team; after phase 3
 - [ ] auth-server persistence: users, clients and authorizations in a database; a persistent signing key
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)
