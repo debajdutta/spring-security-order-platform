@@ -60,6 +60,36 @@ authorization request doesn't ask for the password again.
   above has `orders.write` (Postman may write) but role READER (paige may not): the API will require both.
 - Roles are a snapshot at issue time: a role change applies with the next token (≤ 5 minutes).
 
+## Audience: which API a token is for
+
+```properties
+app.security.scope-audiences.orders=order-service     # scopes orders.* belong to the API order-service
+```
+An access token carrying `orders.*` scopes gets **`aud: ["order-service"]`** and **`client_id`** (the app that asked):
+```json
+{ "sub": "paige", "aud": ["order-service"], "client_id": "postman", "scope": ["openid", "orders.read"], "roles": ["READER"] }
+```
+order-service accepts only tokens whose `aud` contains `order-service`.
+
+**Why.** Spring Authorization Server's default puts the *client* in `aud`. Then nothing ties a token to an API, and
+every API that trusts this issuer accepts every token it signs.
+
+| Problem in a system with many services | What happens without an audience check |
+|---|---|
+| Several APIs trust one issuer (orders, payments, users, ...) | A token issued for the reporting API also works at the payments API: one leaked token opens every service |
+| A compromised or malicious service | It receives users' tokens for itself and **replays** them against other services, as those users (a confused-deputy attack) |
+| Token forwarding ("just pass the user's token downstream") | Downstream services accept tokens never meant for them; the blast radius grows with each hop. The fix is **token exchange** (RFC 8693, Entra's On-Behalf-Of): get a new token whose `aud` is the downstream API |
+| "The gateway validates tokens" | Services behind it still accept any signed token from inside the network; each service must check that the token is for *it* |
+
+**Standards.**
+- **RFC 7519 §4.1.3** (JWT): each recipient must find itself in `aud`, otherwise it must reject the token.
+- **RFC 9068** (JWT access tokens): `aud` is required (§2.2), and the resource server must check that it contains its own identifier (§4); `client_id` names the client (§2.2).
+- **RFC 9700** (OAuth security best current practice, §2.3): access tokens should be audience-restricted to the resource server(s) they're used at.
+- **RFC 8707** (resource indicators): a client can ask for a token for a specific API with a `resource` parameter; here the audience follows from the scopes instead, like Entra.
+
+**What stays the same.** The **ID token**'s `aud` is still the client (`postman`): it's for the app, not an API (OpenID Connect).
+A token with no API scope (only `openid`) keeps the default `aud` and is only good for this server's `/userinfo`.
+
 ## Application roles: tokens for services, not people
 
 **The situation.** A backend job (here the `order-batch` client, standing in for e.g. a nightly report) calls the
@@ -157,7 +187,7 @@ Import [`postman/auth-server.postman_collection.json`](postman/auth-server.postm
 4. Send **User token → UserInfo (signed-in user)**: `GET /userinfo` with `Authorization: Bearer <access token>`
    returns `{"sub": "paige"}`. Without a token: 401.
 
-What you get: an **access token** (for APIs, `sub` = the user, `roles` = the user's roles, `aud` = `postman`, 5 minutes) and an **ID token**
+What you get: an **access token** (for APIs, `sub` = the user, `roles` = the user's roles, `aud` = `order-service`, `client_id` = `postman`, 5 minutes) and an **ID token**
 (for the client: who signed in). **No refresh token**: `postman` is a public client, and Spring Authorization Server
 issues refresh tokens only to clients that authenticate. When the access token expires, get a new one; the browser
 session usually skips the login page.
@@ -173,4 +203,5 @@ order-service accepts the user tokens from step 3.6 on: use the order-service Po
 - [x] Step 3.4: Postman gets a user token (Authorization Code + PKCE) and calls `/userinfo`
 - [x] Step 3.5: roles in the access token (`OAuth2TokenCustomizer`)
 - [x] Step 3.8: application roles for clients (`order-batch` → READER)
+- [x] Step 3.9: audience (`aud` = the API, from the scopes) and `client_id` in access tokens
 - [ ] Users in a database

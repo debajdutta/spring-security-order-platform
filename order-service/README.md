@@ -60,12 +60,18 @@ order-service is an OAuth2 **resource server**: it never sees passwords. Users s
 
 **How a token is checked** (Spring Security, configured by `spring.security.oauth2.resourceserver.jwt.issuer-uri`):
 1. On the first request, read the issuer's discovery document and download its public keys (JWKS).
-2. Verify the token's signature with the key named by its `kid`, then the issuer (`iss`) and expiry (`exp`).
+2. Verify the token's signature with the key named by its `kid`, then the issuer (`iss`), the expiry (`exp`) and the
+   **audience** (`aud` must contain `order-service`).
 3. Build the user: name = the token's `sub` (e.g. `penn`, recorded as `createdBy`), authorities from `security/TokenAuthorities`:
    `roles: ["WRITER"]` → `ROLE_WRITER`, `scope` → `SCOPE_orders.read`, ...
 4. Apply the access rules below.
 
-Not checked yet: the **audience** (`aud`), see the [roadmap](../README.md#roadmap).
+**Audience check.** `spring.security.oauth2.resourceserver.jwt.audiences=order-service` (env `AUTH_AUDIENCE`): a token
+issued for another API, even by the same auth-server, gets **401** `invalid_token`. Why this matters when many services
+trust one issuer: see [Audience](../auth-server/README.md#audience-which-api-a-token-is-for).
+*Try it:* `AUTH_AUDIENCE=payments-service ./start.sh --skip-tests` → every token is rejected
+(`WWW-Authenticate: Bearer error="invalid_token", ...`). The automated tests build tokens with `jwt()`, which skips the
+decoder where this check lives, so this manual run is the proof.
 
 **Demo users** (defined in the auth-server; password `password`):
 

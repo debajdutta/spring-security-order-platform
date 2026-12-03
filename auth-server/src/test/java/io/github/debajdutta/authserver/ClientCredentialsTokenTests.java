@@ -53,7 +53,8 @@ class ClientCredentialsTokenTests {
 		assertThat(jwt.getHeader().getKeyID()).isNotBlank();                 // which key signed it
 		assertThat(claims.getIssuer()).isEqualTo("http://localhost:9000");
 		assertThat(claims.getSubject()).isEqualTo(CLIENT_ID);                 // no user: the client itself
-		assertThat(claims.getAudience()).contains(CLIENT_ID);
+		assertThat(claims.getAudience()).containsExactly("order-service");  // the API it is for
+		assertThat(claims.getStringClaim("client_id")).isEqualTo(CLIENT_ID);
 		assertThat(claims.getStringListClaim("scope")).containsExactly("orders.read");
 		assertThat(claims.getExpirationTime()).isInTheFuture();
 	}

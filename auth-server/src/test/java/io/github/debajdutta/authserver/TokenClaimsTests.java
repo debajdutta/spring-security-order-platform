@@ -23,12 +23,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Roles travel in the access token ({@code roles} claim), and only there: the signed-in user's roles,
- * or for Client Credentials the application roles assigned to the client.
+ * Claims added to access tokens (TokenClaimsConfig):
+ * <ul>
+ *   <li>{@code roles}: the signed-in user's roles, or for Client Credentials the client's application roles;</li>
+ *   <li>{@code aud}: the API the token is for ({@code order-service} for orders scopes), and
+ *       {@code client_id}: the app that asked.</li>
+ * </ul>
+ * ID tokens keep their defaults.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-class TokenRolesTests {
+class TokenClaimsTests {
 
 	private static final String REDIRECT_URI = "https://oauth.pstmn.io/v1/callback";
 	private static final String VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
@@ -77,18 +82,65 @@ class TokenRolesTests {
 		assertThat(accessToken("noah").getClaim("roles")).isNull();
 	}
 
+	// ---------- aud: the API the token is for; client_id: the app that asked ----------
+
+	@Test
+	void userAccessTokenIsForOrderServiceAndNamesTheClient() throws Exception {
+		JWTClaimsSet access = accessToken("paige");
+		assertThat(access.getAudience()).containsExactly("order-service");   // not the client any more
+		assertThat(access.getStringClaim("client_id")).isEqualTo("postman");
+	}
+
+	@Test
+	void clientCredentialsTokenIsForOrderServiceToo() throws Exception {
+		JWTClaimsSet access = clientCredentialsToken();
+		assertThat(access.getAudience()).containsExactly("order-service");
+		assertThat(access.getStringClaim("client_id")).isEqualTo("order-batch");
+	}
+
+	@Test
+	void idTokenAudienceStaysTheClient() throws Exception {
+		// The ID token is for the client (OIDC), not for an API
+		JWTClaimsSet id = SignedJWT.parse(JsonPath.<String>read(userTokens("paige"), "$.id_token")).getJWTClaimsSet();
+		assertThat(id.getAudience()).containsExactly("postman");
+	}
+
+	@Test
+	void tokenWithoutApiScopesKeepsTheDefaultAudience() throws Exception {
+		// Only openid: no API owns it, so the token is only good for this server's /userinfo
+		String body = userTokens("paige", "openid");
+		JWTClaimsSet access = SignedJWT.parse(JsonPath.<String>read(body, "$.access_token")).getJWTClaimsSet();
+		assertThat(access.getAudience()).containsExactly("postman");
+		assertThat(access.getStringClaim("client_id")).isEqualTo("postman");
+	}
+
 	private JWTClaimsSet accessToken(String username) throws Exception {
 		return SignedJWT.parse(JsonPath.<String>read(userTokens(username), "$.access_token")).getJWTClaimsSet();
 	}
 
-	/** Real sign-in, authorize as postman, exchange the code with the PKCE verifier; returns the token response. */
+	private JWTClaimsSet clientCredentialsToken() throws Exception {
+		String body = mvc.perform(post("/oauth2/token")
+						.with(httpBasic("order-batch", "batch-secret"))
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "client_credentials")
+						.param("scope", "orders.read"))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
+		return SignedJWT.parse(JsonPath.<String>read(body, "$.access_token")).getJWTClaimsSet();
+	}
+
 	private String userTokens(String username) throws Exception {
+		return userTokens(username, "openid orders.read");
+	}
+
+	/** Real sign-in, authorize as postman, exchange the code with the PKCE verifier; returns the token response. */
+	private String userTokens(String username, String scope) throws Exception {
 		MockHttpSession session = (MockHttpSession) mvc.perform(formLogin().user(username).password("password"))
 				.andReturn().getRequest().getSession(false);
 		String location = mvc.perform(get("/oauth2/authorize").session(session)
 						.queryParam("response_type", "code")
 						.queryParam("client_id", "postman")
-						.queryParam("scope", "openid orders.read")
+						.queryParam("scope", scope)
 						.queryParam("redirect_uri", REDIRECT_URI)
 						.queryParam("code_challenge", CHALLENGE)
 						.queryParam("code_challenge_method", "S256"))

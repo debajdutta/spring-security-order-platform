@@ -59,7 +59,8 @@ class AuthorizationCodeFlowTests {
 
 		JWTClaimsSet access = SignedJWT.parse(JsonPath.<String>read(body, "$.access_token")).getJWTClaimsSet();
 		assertThat(access.getSubject()).isEqualTo("paige");                 // the user, not the client
-		assertThat(access.getAudience()).contains("postman");
+		assertThat(access.getAudience()).containsExactly("order-service");  // the API it is for
+		assertThat(access.getStringClaim("client_id")).isEqualTo("postman");  // the app that asked
 		assertThat(access.getStringListClaim("scope")).containsExactlyInAnyOrder("openid", "orders.read");
 
 		JWTClaimsSet id = SignedJWT.parse(JsonPath.<String>read(body, "$.id_token")).getJWTClaimsSet();

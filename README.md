@@ -8,7 +8,7 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 
 > **Phase 3 in progress (this branch):** [`auth-server`](auth-server/) issues JWTs, and order-service is now an
 > OAuth2 resource server that accepts them (no more HTTP Basic) and checks the app's scopes and the user's roles.
-> Backend jobs call it with Client Credentials and application roles. Still to come: the audience (`aud`) check.
+> Backend jobs call it with Client Credentials and application roles, and tokens are audience-restricted (`aud`).
 
 ## Services
 
@@ -32,7 +32,7 @@ Phase 3 (now): the auth-server owns users and passwords; order-service only vali
 ```
 client ──1. sign in, get JWT──▶ auth-server (:9000)
    │                                │ publishes public keys (/oauth2/jwks)
-   └──2. Bearer JWT──▶ order-service (:8080) ──verifies signature, issuer, expiry; checks scopes + roles──▶ MySQL (orders)
+   └──2. Bearer JWT──▶ order-service (:8080) ──verifies signature, issuer, expiry, audience; checks scopes + roles──▶ MySQL (orders)
 ```
 
 In phase 4 Microsoft Entra ID takes the auth-server's place (or sits next to it); order-service only changes configuration.
@@ -97,6 +97,7 @@ and the auth-server in `auth-server/`.
 | `phase3-step6` | order-service becomes an OAuth2 resource server: accepts auth-server tokens (signature, issuer, expiry), roles from the token, HTTP Basic and its own users removed; Postman with a token per user | Postman: token as `paige` → GET 200, POST 403; no token → 401 | [step 3.6](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step5...phase3-step6) |
 | `phase3-step7` | Scopes **and** roles per endpoint (e.g. `POST` needs `orders.write` + WRITER); with the ownership rule, all three layers | Postman "as penn - read-only app": GET 200, POST 403 | [step 3.7](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step6...phase3-step7) |
 | `phase3-step8` | Service-to-service: application roles for clients (`order-batch` → READER in its client-credentials token), so a backend job passes the same rules as users; no change in order-service | Postman "as order-batch": token without sign-in, GET 200, POST 403 | [step 3.8](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step7...phase3-step8) |
+| `phase3-step9` | Audience: access tokens name the API they're for (`aud: ["order-service"]`, from the scopes) and the app that asked (`client_id`); order-service rejects tokens meant for other APIs | Decode a new token; or start order-service with `AUTH_AUDIENCE=payments-service` → 401 | [step 3.9](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step8...phase3-step9) |
 
 Notes for older tags:
 - **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
@@ -118,7 +119,8 @@ Notes for older tags:
   - [x] Step 3.6: order-service as OAuth2 resource server (tokens instead of HTTP Basic)
   - [x] Step 3.7: scopes + roles together (the app's grant AND the user's role)
   - [x] Step 3.8: service-to-service call (client credentials + application roles)
-  - [ ] **Audience (`aud`) check**: the auth-server adds `order-service` to the token's audience and order-service accepts only tokens meant for it (today any valid token from the issuer is accepted, whichever client or API it was issued for)
+  - [x] Step 3.9: audience (`aud`) check: tokens name the API they're for; order-service accepts only its own
+  - [ ] Wrap-up: Javadoc pass, cleanup, READMEs → merge to `main`, tag `v0.3.0-phase3`
   - [ ] Users, clients and authorizations in a database; persistent signing key
 - [ ] **Phase 4: Microsoft Entra ID:** the resource server trusts Entra instead (or as well); users, roles and consent are managed in Entra
 - [ ] *Side track (planned): business rules and data-level access rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer and list filtering by region/team; after phase 3

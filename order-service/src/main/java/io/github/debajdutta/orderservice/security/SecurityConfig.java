@@ -34,7 +34,9 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  * authorization server (our auth-server; later Microsoft Entra ID), which issues a signed JWT access
  * token. Each request carries it as "Authorization: Bearer &lt;token&gt;". Spring Security verifies
  * the signature with the issuer's public keys (found via spring.security.oauth2.resourceserver.jwt.issuer-uri),
- * the issuer and the expiry; {@link TokenAuthorities} turns the token's roles and scopes into authorities.
+ * the issuer, the expiry and the audience (the token must be issued for "order-service",
+ * spring.security.oauth2.resourceserver.jwt.audiences); {@link TokenAuthorities} turns the token's roles and
+ * scopes into authorities.
  * The user is the token's subject ("sub", e.g. "penn").
  * This class only decides what each role may do, so changing who issues the tokens does not change these rules.
  *
@@ -42,7 +44,7 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  *   - Stateless: no HTTP session; the client sends the token on every request.
  *   - CSRF protection off: CSRF defends browser sessions (cookies sent automatically).
  *     With no session and a token on each request, that attack does not apply.
- *   - No or invalid token (bad signature, expired, wrong issuer) -> 401 with "WWW-Authenticate: Bearer".
+ *   - No or invalid token (bad signature, expired, wrong issuer, not meant for this API) -> 401 with "WWW-Authenticate: Bearer".
  *     Valid token but role not allowed -> 403. Both as Problem Details JSON (ProblemDetailsSecurityHandlers).
  *   - The authenticated user is available to the rest of the app through the
  *     {@link org.springframework.security.core.context.SecurityContext SecurityContext}
