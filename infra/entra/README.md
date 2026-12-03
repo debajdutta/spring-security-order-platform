@@ -1,17 +1,48 @@
 # infra/entra: the Microsoft Entra ID setup as code
 
-Creates everything phase 4 needs in **your own Entra tenant**, in one `terraform apply`:
+**What this does.** Phase 4 makes order-service accept tokens from Microsoft Entra ID. For that, Entra must know the
+API, its permissions and roles, the apps that call it, and some test users. This folder creates all of them in your
+own tenant with one Terraform run, and removes them again with one command.
 
-| What | Name (default prefix `ssop`) | Concept |
+**What you'll do:** check the prerequisites (section 1) → set two values (2) → run Terraform (3) →
+check the result in the Entra admin center (4) → later, remove everything (5).
+
+## What will be created
+
+Nothing that already exists in your tenant is changed. Everything new starts with the prefix `ssop` (variable `name_prefix`).
+`terraform plan` should report **30 to add, 0 to change, 0 to destroy**.
+
+**3 app registrations** (each also appears under *Enterprise applications*)
+
+| Name | Type | Used for |
 |---|---|---|
-| The API | `ssop-order-service-api` | protected resource; scopes `Orders.Read`, `Orders.Write` (delegated permissions); app roles `Orders.Reader`, `Orders.Writer`, `Orders.Admin`; v2 tokens |
-| Postman client | `ssop-postman` | public client, Authorization Code + PKCE, Postman callback URL, admin consent for the scopes |
-| Batch client | `ssop-order-batch` | confidential client with a secret, Client Credentials, application permission `Orders.Reader` with admin consent |
-| Test users | `ssop.paige@…` (Reader), `ssop.penn@…` (Writer), `ssop.ada@…` (Admin), `ssop.noah@…` (no role) | users with app-role assignments on the API |
+| `ssop-order-service-api` | the API | represents order-service; its client ID becomes the token audience (`aud`) |
+| `ssop-postman` | public client (no secret), sign-in with PKCE | Postman, signing in **users** |
+| `ssop-order-batch` | confidential client (with a secret) | a backend job calling the API **for itself** (no user) |
 
-Cost: **$0** (Microsoft Entra ID Free; Terraform is free). `terraform destroy` removes all of it again.
-Why Terraform and not portal clicks: the result is the same every time, the Entra portal changes its screens often,
-and app registrations managed as code are how organizations do it.
+**On the API**
+- Application ID URI: `api://<api-client-id>`
+- Scopes (delegated permissions): `Orders.Read`, `Orders.Write`
+- App roles: `Orders.Reader` (for users and apps), `Orders.Writer`, `Orders.Admin` (for users)
+- Token version 2
+
+**Permissions, already consented by Terraform (no consent screen for users)**
+- `ssop-postman`: `Orders.Read`, `Orders.Write`, and Microsoft Graph `openid`, `profile`, `offline_access`; sign-in callback `https://oauth.pstmn.io/v1/callback`
+- `ssop-order-batch`: `Orders.Reader` as an application permission; one client secret
+
+**4 test users** (passwords are generated, see below)
+
+| User | Role |
+|---|---|
+| `ssop.paige@<your-domain>` | `Orders.Reader` |
+| `ssop.penn@<your-domain>` | `Orders.Writer` |
+| `ssop.ada@<your-domain>` | `Orders.Admin` |
+| `ssop.noah@<your-domain>` | none (should get 403 everywhere) |
+
+**3 local files** in `generated/` (git-ignored, readable only by you): `entra.env` (values for order-service),
+`order-service-entra.postman_environment.json` (import into Postman), `test-users.txt` (sign-in names and passwords).
+
+Cost: $0 (Microsoft Entra ID Free, Terraform).
 
 ## 1. What you need
 
