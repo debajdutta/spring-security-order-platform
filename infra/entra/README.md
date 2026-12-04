@@ -20,6 +20,18 @@ Nothing that already exists in your tenant is changed. Everything new starts wit
 | `ssop-postman` | public client (no secret), sign-in with PKCE | Postman, signing in **users** |
 | `ssop-order-batch` | confidential client (with a secret) | a backend job calling the API **for itself** (no user) |
 
+**App registration vs enterprise application.** Every app above exists twice in Entra:
+
+| | App registration | Enterprise application |
+|---|---|---|
+| Technical name | application object | service principal |
+| What it is | the app's **definition**: client ID, redirect URIs, secrets, the scopes and roles it *offers*, the permissions it *requests* | the app's **instance in your tenant**: the consent it was *granted*, *who* has which role, sign-in settings |
+| Analogy | the class | the object |
+
+Roles are *defined* on the API's app registration and *assigned* on its enterprise application; Postman *requests*
+permissions on its app registration, and the *consent* is recorded on its enterprise application. Terraform marks the
+enterprise applications (`feature_tags { enterprise = true }`) so they show in the portal's default list.
+
 **On the API**
 - Application ID URI: `api://<api-client-id>`
 - Scopes (delegated permissions): `Orders.Read`, `Orders.Write`
@@ -100,6 +112,10 @@ terraform apply       # creates them (type "yes")
 | Batch permission | App registrations → `ssop-order-batch` → API permissions | `Orders.Reader`, type **Application**, *Granted* |
 | Who has which role | Enterprise applications → `ssop-order-service-api` → Users and groups | paige Reader, penn Writer, ada Admin, and the batch app with Reader; noah absent |
 
+**Next:** import `generated/order-service-entra.postman_environment.json` into Postman with the collection
+`order-service/postman/order-service-entra.postman_collection.json` to get Entra tokens for the test users and the batch job
+(see the Entra section of [order-service/README.md](../../order-service/README.md)).
+
 ## 5. Remove
 
 ```bash
@@ -119,6 +135,7 @@ Deleted app registrations stay in the tenant's recycle bin for 30 days (App regi
 |---|---|
 | `Authorization_RequestDenied` / insufficient privileges | Your account lacks an admin role (section 1). |
 | Error creating the identifier URI on the first apply | Known Entra timing issue; run `terraform apply` again. |
+| Postman: browser returns at once, Console shows `invalid_resource` (AADSTS500011) | The API has no Application ID URI (App registrations → API → Expose an API shows "Add"). `terraform plan` will show the identifier URI to be created; apply it. The configuration prevents it being removed again (`ignore_changes = [identifier_uris]` on the API application). |
 | "does not exist" / 404 right after creation | Entra replication delay; wait a minute and `terraform apply` again. |
 | `az login` shows "no subscriptions" | Use `--allow-no-subscriptions`. |
 | A user name already exists | Another run used the same prefix; set a different `name_prefix`. |

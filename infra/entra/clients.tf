@@ -56,6 +56,13 @@ resource "azuread_application" "postman" {
 resource "azuread_service_principal" "postman" {
   client_id = azuread_application.postman.client_id
   owners    = [data.azuread_client_config.current.object_id]
+
+  # Shows the app in the portal's default "Enterprise applications" list. The portal adds this marker
+  # (tag WindowsAzureActiveDirectoryIntegratedApp) when you register an app by clicking; Terraform only when asked.
+  # Without it the service principal still works, but the list's default filter hides it.
+  feature_tags {
+    enterprise = true
+  }
 }
 
 # Admin consent for all users of the tenant (no user_object_id = tenant-wide), so nobody sees a consent page.
@@ -98,6 +105,13 @@ resource "azuread_application" "batch" {
 resource "azuread_service_principal" "batch" {
   client_id = azuread_application.batch.client_id
   owners    = [data.azuread_client_config.current.object_id]
+
+  # Shows the app in the portal's default "Enterprise applications" list. The portal adds this marker
+  # (tag WindowsAzureActiveDirectoryIntegratedApp) when you register an app by clicking; Terraform only when asked.
+  # Without it the service principal still works, but the list's default filter hides it.
+  feature_tags {
+    enterprise = true
+  }
 }
 
 resource "azuread_application_password" "batch" {

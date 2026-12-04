@@ -19,6 +19,13 @@ resource "azuread_application" "api" {
   sign_in_audience = "AzureADMyOrg" # single tenant: only users of this directory
   owners           = [data.azuread_client_config.current.object_id]
 
+  lifecycle {
+    # The identifier URI (api://<client-id>) is managed by azuread_application_identifier_uri.api below, because
+    # it contains this app's own client ID. Without ignore_changes, every update of this application would write
+    # its own (empty) identifier_uris and silently remove the URI: clients then get "invalid_resource" (AADSTS500011).
+    ignore_changes = [identifier_uris]
+  }
+
   api {
     requested_access_token_version = 2
 
@@ -76,6 +83,13 @@ resource "azuread_application" "api" {
 resource "azuread_service_principal" "api" {
   client_id = azuread_application.api.client_id
   owners    = [data.azuread_client_config.current.object_id]
+
+  # Shows the app in the portal's default "Enterprise applications" list. The portal adds this marker
+  # (tag WindowsAzureActiveDirectoryIntegratedApp) when you register an app by clicking; Terraform only when asked.
+  # Without it the service principal still works, but the list's default filter hides it.
+  feature_tags {
+    enterprise = true
+  }
 }
 
 # Identifier URI api://<client-id>: the prefix clients use to request this API's scopes
