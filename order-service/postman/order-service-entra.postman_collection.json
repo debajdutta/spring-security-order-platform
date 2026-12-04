@@ -1,0 +1,210 @@
+{
+  "info": {
+    "_postman_id": "0dba20c3-0e01-4ba9-b81e-2f97b16322e1",
+    "name": "order-service (Microsoft Entra ID)",
+    "description": "Requests to order-service with access tokens from **Microsoft Entra ID**.\n\nSetup: run Terraform in infra/entra, then import infra/entra/generated/order-service-entra.postman_environment.json and select the environment **order-service entra**. No IDs or secrets are stored in this collection; they all come from that git-ignored environment.\n\nUser token: collection → Authorization → Get New Access Token → Microsoft sign-in as a test user (names and passwords in infra/entra/generated/test-users.txt) → Use Token. If the browser stops at 'Your call is authenticated', allow pop-ups for oauth.pstmn.io.\n\nBatch token: folder 'as order-batch' → Authorization → Get New Access Token (no sign-in, Client Credentials).\n\nDecode the tokens at jwt.io and compare them with the auth-server's (see the Phase 4 section of the README).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "oauth2",
+    "oauth2": [
+      {
+        "key": "tokenName",
+        "value": "Entra user token",
+        "type": "string"
+      },
+      {
+        "key": "grant_type",
+        "value": "authorization_code_with_pkce",
+        "type": "string"
+      },
+      {
+        "key": "authUrl",
+        "value": "{{entraAuthUrl}}",
+        "type": "string"
+      },
+      {
+        "key": "accessTokenUrl",
+        "value": "{{entraTokenUrl}}",
+        "type": "string"
+      },
+      {
+        "key": "clientId",
+        "value": "{{entraPostmanClientId}}",
+        "type": "string"
+      },
+      {
+        "key": "scope",
+        "value": "{{entraUserScopes}}",
+        "type": "string"
+      },
+      {
+        "key": "redirect_uri",
+        "value": "https://oauth.pstmn.io/v1/callback",
+        "type": "string"
+      },
+      {
+        "key": "useBrowser",
+        "value": true,
+        "type": "boolean"
+      },
+      {
+        "key": "challengeAlgorithm",
+        "value": "S256",
+        "type": "string"
+      },
+      {
+        "key": "state",
+        "value": "{{$randomUUID}}",
+        "type": "string"
+      },
+      {
+        "key": "client_authentication",
+        "value": "body",
+        "type": "string"
+      },
+      {
+        "key": "addTokenTo",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "as a signed-in user (Authorization Code + PKCE)",
+      "description": "Uses the collection's token: sign in as ssop.paige, ssop.penn, ssop.ada or ssop.noah. To switch user, sign out at https://login.microsoftonline.com/common/oauth2/v2.0/logout (or use a private window).",
+      "item": [
+        {
+          "name": "List orders",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders?size=5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders"
+              ],
+              "query": [
+                {
+                  "key": "size",
+                  "value": "5"
+                }
+              ]
+            },
+            "description": "Calls order-service with the Entra access token. Until order-service trusts Entra (phase 4, step 4.3) the answer is 401: the order-service access log shows why."
+          }
+        },
+        {
+          "name": "Create order",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99\n}"
+            },
+            "description": "Create an order with the Entra access token (401 until step 4.3; afterwards depends on scope and role)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "as order-batch (Client Credentials, no user)",
+      "description": "The backend job's own token: roles [Orders.Reader] (application permission), no scp.",
+      "auth": {
+        "type": "oauth2",
+        "oauth2": [
+          {
+            "key": "tokenName",
+            "value": "Entra order-batch (client credentials)",
+            "type": "string"
+          },
+          {
+            "key": "grant_type",
+            "value": "client_credentials",
+            "type": "string"
+          },
+          {
+            "key": "accessTokenUrl",
+            "value": "{{entraTokenUrl}}",
+            "type": "string"
+          },
+          {
+            "key": "clientId",
+            "value": "{{entraBatchClientId}}",
+            "type": "string"
+          },
+          {
+            "key": "clientSecret",
+            "value": "{{entraBatchClientSecret}}",
+            "type": "string"
+          },
+          {
+            "key": "scope",
+            "value": "{{entraBatchScope}}",
+            "type": "string"
+          },
+          {
+            "key": "client_authentication",
+            "value": "body",
+            "type": "string"
+          },
+          {
+            "key": "addTokenTo",
+            "value": "header",
+            "type": "string"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "List orders",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders?size=5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders"
+              ],
+              "query": [
+                {
+                  "key": "size",
+                  "value": "5"
+                }
+              ]
+            },
+            "description": "Calls order-service with the Entra access token. Until order-service trusts Entra (phase 4, step 4.3) the answer is 401: the order-service access log shows why."
+          }
+        }
+      ]
+    }
+  ]
+}

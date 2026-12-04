@@ -116,6 +116,50 @@ Roles are taken from the token, so a role change at the auth-server applies with
 Upgrading from phase 2: the old user tables are no longer used. To remove them from MySQL:
 `DROP TABLE app_user_roles; DROP TABLE app_users;`
 
+## Tokens from Microsoft Entra ID (phase 4, in progress)
+
+Phase 4 makes order-service accept tokens from Microsoft Entra ID as well. The Entra setup is created with Terraform in
+[`infra/entra`](../infra/entra/). Entra tokens carry the same ideas as our auth-server's, under different names:
+
+| | our auth-server | Microsoft Entra ID (v2 token) |
+|---|---|---|
+| issuer (`iss`) | `http://localhost:9000` | `https://login.microsoftonline.com/<tenant>/v2.0` |
+| audience (`aud`) | `order-service` | the API's client ID |
+| the user | `sub` (`paige`) | `oid` (stable object ID; Entra's `sub` differs per app) |
+| the client app | `client_id` | `azp` |
+| scopes | `scope`: array, `orders.read` | `scp`: one space-separated string, `Orders.Read Orders.Write` |
+| roles | `roles: ["READER"]` | `roles: ["Orders.Reader"]` |
+| a backend job's token | `roles` + `scope` | `roles` (application permission), **no `scp`** |
+
+Until order-service is configured for Entra (next step), an Entra token gets **401**. The response header and the
+access log say why:
+```
+WWW-Authenticate: Bearer error="invalid_token", error_description="An error occurred while attempting to decode the Jwt:
+  Signed JWT rejected: Another algorithm expected, or no matching key(s) found"
+```
+The token's `kid` (key ID) is not among the auth-server's keys (`http://localhost:9000/oauth2/jwks`), so the
+signature can't be verified. The signature is checked **first**: until it is valid, nothing in the token (`iss`,
+`aud`, `exp`) can be trusted, so those claims are never even looked at.
+
+**Two kinds of Entra token** (claims you can check against `terraform output`):
+
+| Claim | user token (Postman, Authorization Code + PKCE) | app token (order-batch, Client Credentials) |
+|---|---|---|
+| `azp` | `postman_client_id` | `batch_client_id` |
+| `azpacr` (how the client authenticated) | `0` = public client, no secret | `1` = client secret |
+| `oid` | the user's object ID | the batch app's **service principal** object ID |
+| `sub` | random-looking, different per app (pairwise) | same as `oid` |
+| `scp` | `Orders.Read Orders.Write`: what the user let the app do (delegated) | absent: no user, nothing delegated |
+| `roles` | the user's app role (`Orders.Reader` for paige) | the application permission (`Orders.Reader`) |
+| `name`, `preferred_username`, `sid` | the person and their sign-in session | absent |
+
+Note that paige's token carries `Orders.Write` in `scp` although she is only a Reader: `scp` limits the **app**,
+`roles` limits the **user**. order-service requires both (scope AND role), so she will still get 403 on writes.
+
+**Postman:** import [`postman/order-service-entra.postman_collection.json`](postman/order-service-entra.postman_collection.json)
+together with the environment that Terraform generates (`infra/entra/generated/order-service-entra.postman_environment.json`),
+select **order-service entra**, then Get New Access Token and sign in as a test user from `infra/entra/generated/test-users.txt`.
+
 ## Logging
 
 **Access log (always on, INFO):** one line per API request, by `security/AccessLogFilter`:
