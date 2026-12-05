@@ -44,7 +44,8 @@ class TokenAuthoritiesTest {
     /** The same mapping as application-entra.properties. */
     private static final TokenClaimsProperties ENTRA = new TokenClaimsProperties("oid",
             Map.of("Orders.Reader", "READER", "Orders.Writer", "WRITER", "Orders.Admin", "ADMIN"),
-            Map.of("Orders.Read", "orders.read", "Orders.Write", "orders.write"));
+            Map.of("Orders.Read", "orders.read", "Orders.Write", "orders.write"),
+            new TokenClaimsProperties.AppToken("idtyp", "app", Map.of("Orders.Reader", "orders.read")));
 
     private final TokenAuthorities entra = new TokenAuthorities(ENTRA);
 
@@ -64,12 +65,46 @@ class TokenAuthoritiesTest {
         assertThat(names(entra.convert(token))).containsExactlyInAnyOrder("SCOPE_orders.read", "ROLE_READER");
     }
 
+    // ---------- Application tokens (Client Credentials): the application permission also grants the scope ----------
+
     @Test
-    void entraApplicationTokenHasRolesButNoScopes() {
-        // Client Credentials: the app acts for itself, nothing is delegated, so there is no "scp"
+    void applicationTokenRoleAlsoGrantsItsScope() {
+        // Entra: no scp (nothing delegated), idtyp=app marks the token as an application token
+        Jwt token = token().claim("idtyp", "app").claim("roles", List.of("Orders.Reader")).build();
+
+        assertThat(names(entra.convert(token))).containsExactlyInAnyOrder("ROLE_READER", "SCOPE_orders.read");
+    }
+
+    @Test
+    void withoutTheApplicationMarkerNoScopeIsGranted() {
+        // No idtyp=app: not recognised as an application token -> role only -> 403 (fails closed, no guessing from "no scp")
         Jwt token = token().claim("roles", List.of("Orders.Reader")).build();
 
         assertThat(names(entra.convert(token))).containsExactly("ROLE_READER");
+    }
+
+    @Test
+    void userTokenRoleNeverGrantsAScope() {
+        // A user's token: scp decides. Here scp has only Orders.Read, so the Writer role doesn't add orders.write
+        Jwt token = token().claim("idtyp", "user").claim("scp", "Orders.Read").claim("roles", List.of("Orders.Writer")).build();
+
+        assertThat(names(entra.convert(token))).containsExactlyInAnyOrder("SCOPE_orders.read", "ROLE_WRITER");
+    }
+
+    @Test
+    void applicationRoleWithoutScopeGrantGrantsNoScope() {
+        // Only roles listed in app-token.role-scopes grant a scope
+        Jwt token = token().claim("idtyp", "app").claim("roles", List.of("Orders.Writer")).build();
+
+        assertThat(names(entra.convert(token))).containsExactly("ROLE_WRITER");
+    }
+
+    @Test
+    void applicationTokenHandlingIsOffByDefault() {
+        // Our auth-server's settings: idtyp means nothing, names as they are
+        Jwt token = token().claim("idtyp", "app").claim("roles", List.of("READER")).build();
+
+        assertThat(names(converter.convert(token))).containsExactly("ROLE_READER");
     }
 
     @Test

@@ -895,7 +895,7 @@
     },
     {
       "name": "as order-batch (Client Credentials, no user)",
-      "description": "The backend job's own token: roles [Orders.Reader] (application permission), no scp. Get New Access Token on this folder (no sign-in).",
+      "description": "The backend job's own token (Client Credentials, no sign-in): roles [Orders.Reader] (application permission), no scp, idtyp=app. order-service lets the application permission count as the scope too, so the job can read but not write. Get New Access Token on this folder; a token from before step 4.4 has no idtyp and gets 403.",
       "auth": {
         "type": "oauth2",
         "oauth2": [
@@ -943,14 +943,14 @@
       },
       "item": [
         {
-          "name": "order-batch list -> 403 (no scp; next step)",
+          "name": "order-batch can list -> 200",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"status 403\", () => pm.response.to.have.status(403));"
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
                 ]
               }
             }
@@ -975,7 +975,46 @@
                 }
               ]
             },
-            "description": "Application token: roles=[READER] but scopes=[] -> the scope-AND-role rule says 403. How application tokens are authorized is phase 4 step 4.4."
+            "description": "Application token: role Orders.Reader -> READER, and (idtyp=app) it also grants orders.read. Log: user=<batch service principal oid> roles=[READER] scopes=[orders.read]"
+          }
+        },
+        {
+          "name": "order-batch cannot create -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99\n}"
+            },
+            "description": "The application permission is read-only: no orders.write scope, no WRITER role."
           }
         }
       ]

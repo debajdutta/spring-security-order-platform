@@ -150,7 +150,8 @@ Why `oid`: Entra's `sub` is different for every application (pairwise), and `pre
    ```
    Profile entra: trusting tokens from https://login.microsoftonline.com/<tenant>/v2.0
    ... SecurityConfig : Access tokens: issuer=https://login.microsoftonline.com/<tenant>/v2.0, audience=<api-client-id>,
-       principal claim=oid, role mapping={Orders.Reader=READER, ...}, scope mapping={Orders.Read=orders.read, ...}
+       principal claim=oid, role mapping={Orders.Reader=READER, ...}, scope mapping={Orders.Read=orders.read, ...},
+       app tokens: idtyp=app, role scopes={Orders.Reader=orders.read}
    ```
 3. Postman: import [`postman/order-service-entra.postman_collection.json`](postman/order-service-entra.postman_collection.json)
    and the environment Terraform generated (`infra/entra/generated/order-service-entra.postman_environment.json`),
@@ -170,17 +171,39 @@ Why `oid`: Entra's `sub` is different for every application (pairwise), and `pre
 | | change ada's order | 403 | not his |
 | | delete | 403 | needs ADMIN |
 | as ada (Orders.Admin) | change penn's order, delete both | 200, 204, 204 | ADMIN |
-| as order-batch | list | **403** | application token: `roles=[READER]` but no `scp`, so no scope. Handled in the next step |
+| as order-batch | list | 200 | application token (`idtyp=app`): `Orders.Reader` → `READER`, and also grants `orders.read` (see below) |
+| | create | 403 | the application permission is read-only |
 
 Access log, one line per call:
 ```
 GET  /api/v1/orders -> 200 (15 ms) user=<paige's oid> client=<postman client id> roles=[READER] scopes=[orders.read, orders.write]
 POST /api/v1/orders -> 403 (4 ms) user=<paige's oid> client=<postman client id> roles=[READER] scopes=[orders.read, orders.write]
-GET  /api/v1/orders -> 403 (3 ms) user=<batch service principal> client=<batch client id> roles=[READER] scopes=[]
+GET  /api/v1/orders -> 200 (12 ms) user=<batch service principal> client=<batch client id> roles=[READER] scopes=[orders.read]
 ```
 The roles and scopes are the mapped ones, exactly what the rules checked. To see what was dropped from a token:
 `LOGGING_LEVEL_IO_GITHUB_DEBAJDUTTA_ORDERSERVICE_SECURITY=DEBUG` (or the `debug` profile) →
 `Ignored token role 'ADMIN' (not mapped)`.
+
+**Application tokens (order-batch, Client Credentials).** Our rules need a scope AND a role. The two token issuers
+build a machine token differently:
+
+| | our auth-server | Microsoft Entra ID |
+|---|---|---|
+| what the job asks for | `scope=orders.read` | `scope=api://<api>/.default` (Entra allows only `.default` here) |
+| scope in the token | `scope: ["orders.read"]` (allowed for this client) | **none**: no `scp`, nobody delegated anything |
+| role in the token | `roles: ["READER"]` (`app.security.client-roles`) | `roles: ["Orders.Reader"]` (the application permission) |
+| order-service | both present: rule passes as it is | must fill the gap |
+
+In Entra the **application permission is the app's only grant**, so it plays both parts. For an application token,
+`Orders.Reader` also grants `orders.read` (`app.security.token.app-token.*` in `application-entra.properties`); the
+token then gives the same authorities as the auth-server's: `SCOPE_orders.read`, `ROLE_READER`. Microsoft's own
+guidance is the same: check `scp` for user tokens, `roles` for application tokens.
+
+How the service knows it's an application token: Entra's optional claim **`idtyp`**, which is `app` in app-only tokens
+(requested in [`infra/entra/api.tf`](../infra/entra/api.tf)). It's an explicit, signed marker; "no `scp`" is not
+used as a sign, because a token can lack it for other reasons and guessing would fail open. A token without the
+marker (for example one issued before the claim was configured) gets nothing extra: **403**. User tokens are never
+affected: their `scp` decides. DEBUG shows the grant: `Application token: role 'Orders.Reader' grants scope 'orders.read'`.
 
 **Negative checks:** an auth-server token sent to the `entra` profile gets **401** ("no matching key(s) found": it's
 signed with keys Entra doesn't have), and an Entra token sent to the default profile gets the same 401. The log line
@@ -250,7 +273,8 @@ GET  /api/v1/orders -> 401 (2 ms) user=- reason="An error occurred while attempt
   without verifying the token (it was just rejected), hence the `unverified` label: they are only logged, never
   used, and sanitized like every other value.
 - **Once at startup (INFO):** which tokens are trusted and how they're read: `Access tokens: issuer=..., audience=...,
-  principal claim=..., role mapping=..., scope mapping=...`. The first thing to check when every call gets 401 or 403.
+  principal claim=..., role mapping=..., scope mapping=..., app tokens: ...`. The first thing to check when every
+  call gets 401 or 403.
 - Never logged: the token, request bodies, query strings. `/actuator/health` is skipped (probe noise).
 - Handled exceptions are not logged again (`spring.mvc.log-resolved-exception=false`): with DevTools, Spring would
   log every deliberate 403/404/409 as a WARN `Resolved [...]` line; the access log already shows the request and status.

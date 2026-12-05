@@ -47,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   penn   Orders.Writer   create, change own orders
  *   ada    Orders.Admin    change any order, delete
  *   noah   (no role)       nothing
- *   order-batch            application token: roles, no scp -> 403 for now (how app tokens are authorized: next step)
+ *   order-batch            application token (idtyp=app): roles, no scp; Orders.Reader also grants orders.read
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -147,9 +147,20 @@ class EntraTokenSecurityIntegrationTest {
     // ---------- Application token (Client Credentials): roles, no scp ----------
 
     @Test
-    void applicationTokenWithoutScpIsForbiddenForNow() throws Exception {
-        // The scope-AND-role rule finds no scope. How application tokens are authorized is the next step (4.4).
-        mvc.perform(get("/api/v1/orders").with(batchApp())).andExpect(status().isForbidden());
+    void applicationTokenCanReadButNotWrite(CapturedOutput output) throws Exception {
+        // The application permission Orders.Reader is the app's only grant: role READER and scope orders.read
+        mvc.perform(get("/api/v1/orders").with(batchApp(true))).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/orders").with(batchApp(true)).contentType(MediaType.APPLICATION_JSON).content(NEW_ORDER))
+                .andExpect(status().isForbidden());
+
+        assertThat(output).contains("GET /api/v1/orders -> 200")
+                .contains("user=" + BATCH_SERVICE_PRINCIPAL + " client=" + BATCH_APP + " roles=[READER] scopes=[orders.read]");
+    }
+
+    @Test
+    void applicationTokenWithoutTheMarkerIsForbidden() throws Exception {
+        // No idtyp=app (e.g. a token issued before the optional claim was configured): no scope -> 403, never a guess
+        mvc.perform(get("/api/v1/orders").with(batchApp(false))).andExpect(status().isForbidden());
     }
 
     // ---------- Tokens shaped like Entra's ----------
@@ -169,15 +180,18 @@ class EntraTokenSecurityIntegrationTest {
         return bearer(token.build());
     }
 
-    /** order-batch acting for itself: sub = oid = its service principal, application role, no scp. */
-    private RequestPostProcessor batchApp() {
-        return bearer(entraToken("batch-token")
+    /** order-batch acting for itself: sub = oid = its service principal, application role, no scp; idtyp=app if marked. */
+    private RequestPostProcessor batchApp(boolean marked) {
+        Jwt.Builder token = entraToken(marked ? "batch-token" : "batch-token-unmarked")
                 .subject(BATCH_SERVICE_PRINCIPAL)
                 .claim("oid", BATCH_SERVICE_PRINCIPAL)
                 .claim("azp", BATCH_APP)
                 .claim("azpacr", "1")
-                .claim(TokenAuthorities.ROLES_CLAIM, List.of("Orders.Reader"))
-                .build());
+                .claim(TokenAuthorities.ROLES_CLAIM, List.of("Orders.Reader"));
+        if (marked) {
+            token.claim("idtyp", "app");
+        }
+        return bearer(token.build());
     }
 
     private static Jwt.Builder entraToken(String value) {

@@ -26,6 +26,15 @@ resource "azuread_application" "api" {
     ignore_changes = [identifier_uris]
   }
 
+  # Optional claim idtyp: Entra sets "idtyp": "app" in application (app-only, Client Credentials) access tokens.
+  # Microsoft's recommended way for an API to tell an application token from a user token: order-service uses it
+  # to let an application permission (Orders.Reader) count as the app's scope too (application-entra.properties).
+  optional_claims {
+    access_token {
+      name = "idtyp"
+    }
+  }
+
   api {
     requested_access_token_version = 2
 

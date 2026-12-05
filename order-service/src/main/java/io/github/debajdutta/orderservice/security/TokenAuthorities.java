@@ -27,6 +27,14 @@ import java.util.Map;
  * Provider names are translated with the mappings in {@link TokenClaimsProperties}: an empty mapping keeps names
  * as they are; a configured mapping is an allow-list (unmapped names are dropped and logged at DEBUG).
  * <p>
+ * <b>Application tokens</b> (a client acting for itself, no user): Entra puts the application permission in
+ * {@code roles} and sends no {@code scp}. When the token is marked as an application token
+ * ({@link TokenClaimsProperties.AppToken}, Entra: {@code idtyp=app}), each of its roles listed there also grants
+ * a scope, so the batch job's token gives the same authorities as with our auth-server:
+ * <pre>
+ *   Entra:        "idtyp": "app", "roles": ["Orders.Reader"]           (no scp)
+ *   authorities:  SCOPE_orders.read, ROLE_READER
+ * </pre>
  * SecurityConfig's rules require both: a scope (what the client app may do) and a role (what the user may do).
  * The role hierarchy (ADMIN includes WRITER) is applied by SecurityConfig, not here: the token carries only the
  * role the user is assigned. A token without {@code roles} (a user with no role) gets scopes only; a token without
@@ -46,6 +54,7 @@ public class TokenAuthorities implements Converter<Jwt, Collection<GrantedAuthor
     private final JwtGrantedAuthoritiesConverter scopes = new JwtGrantedAuthoritiesConverter();
     private final Map<String, String> roleMapping;
     private final Map<String, String> scopeMapping;
+    private final TokenClaimsProperties.AppToken appToken;
 
     /** Names used as they are (our auth-server's tokens). */
     public TokenAuthorities() {
@@ -55,6 +64,7 @@ public class TokenAuthorities implements Converter<Jwt, Collection<GrantedAuthor
     public TokenAuthorities(TokenClaimsProperties properties) {
         this.roleMapping = properties.roles();
         this.scopeMapping = properties.scopes();
+        this.appToken = properties.appToken();
     }
 
     @Override
@@ -68,14 +78,27 @@ public class TokenAuthorities implements Converter<Jwt, Collection<GrantedAuthor
         }
         List<String> roles = jwt.getClaimAsStringList(ROLES_CLAIM);
         if (roles != null) {
+            boolean applicationToken = isApplicationToken(jwt);
             for (String role : roles) {
                 String name = translate(role, roleMapping, "role");
                 if (name != null) {
                     authorities.add(new SimpleGrantedAuthority(ROLE_PREFIX + name));
                 }
+                if (applicationToken) {
+                    String scope = appToken.roleScopes().get(role);
+                    if (scope != null && authorities.stream().noneMatch(a -> a.getAuthority().equals(SCOPE_PREFIX + scope))) {
+                        log.debug("Application token: role '{}' grants scope '{}'", LogSafe.value(role), scope);
+                        authorities.add(new SimpleGrantedAuthority(SCOPE_PREFIX + scope));
+                    }
+                }
             }
         }
         return authorities;
+    }
+
+    /** The token says it is an application token (e.g. Entra's {@code idtyp=app}); off unless configured. */
+    private boolean isApplicationToken(Jwt jwt) {
+        return appToken.enabled() && appToken.value().equals(jwt.getClaimAsString(appToken.claim()));
     }
 
     /** Our name for a token's role or scope; {@code null} = not in the allow-list, ignore it. */

@@ -91,10 +91,11 @@ public class SecurityConfig {
                                     @Value("${spring.security.oauth2.resourceserver.jwt.audiences:}") String audiences)
             throws Exception {
         // Once at startup: which tokens this API trusts and how it reads them (no secrets here, IDs only)
-        log.info("Access tokens: issuer={}, audience={}, principal claim={}, role mapping={}, scope mapping={}",
+        log.info("Access tokens: issuer={}, audience={}, principal claim={}, role mapping={}, scope mapping={}, app tokens: {}",
                 issuer, audiences, tokenClaims.principalClaim(),
                 tokenClaims.roles().isEmpty() ? "none (names as in the token)" : tokenClaims.roles(),
-                tokenClaims.scopes().isEmpty() ? "none (names as in the token)" : tokenClaims.scopes());
+                tokenClaims.scopes().isEmpty() ? "none (names as in the token)" : tokenClaims.scopes(),
+                tokenClaims.appToken());
         var read = scopeAndRole("orders.read", READER, roleHierarchy);
         var write = scopeAndRole("orders.write", WRITER, roleHierarchy);
         var delete = scopeAndRole("orders.write", ADMIN, roleHierarchy);

@@ -13,8 +13,9 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 
 > **Phase 4 in progress (this branch):** Microsoft Entra ID. The Entra setup (API, scopes, app roles, clients, consent,
 > test users) is created with Terraform in [`infra/entra`](infra/entra/). With the profile `entra`, order-service
-> accepts Entra user tokens: Entra's role and scope names are mapped to ours, the user is the token's `oid`, and the
-> access rules are unchanged. Next: application tokens, then both issuers at once.
+> accepts Entra user and application tokens: Entra's role and scope names are mapped to ours, the user is the token's
+> `oid`, an application permission also counts as the app's scope, and the access rules are unchanged. Next: both
+> issuers at once.
 
 ## Services
 
@@ -111,6 +112,7 @@ and the auth-server in `auth-server/`.
 | `phase4-step1` | Entra ID as code: Terraform in `infra/entra` creates the API (scopes `Orders.Read`/`Orders.Write`, app roles, v2 tokens), the Postman and batch clients with consent, and test users; writes git-ignored local config | `terraform apply`, then check the Entra admin center ([infra/entra/README.md](infra/entra/README.md)) | [step 4.1](https://github.com/debajdutta/spring-security-order-platform/compare/v0.3.0-phase3...phase4-step1) |
 | `phase4-step2` | First Entra tokens: Postman collection for Entra (user via Authorization Code + PKCE, batch job via Client Credentials); token comparison auth-server vs Entra; an Entra token still gets 401 from order-service (with the reason in the access log) | Get a token as `ssop.paige`, decode it, call order-service | [step 4.2](https://github.com/debajdutta/spring-security-order-platform/compare/phase4-step1...phase4-step2) |
 | `phase4-step3` | order-service profile `entra`: trusts Entra's issuer and audience; maps Entra's names to ours (`Orders.Reader` → `READER`, `scp` `Orders.Read` → `orders.read`, allow-list); the user is `oid`; access rules unchanged. Application tokens (no `scp`) still get 403 | `SPRING_PROFILES_ACTIVE=entra ./start.sh --skip-tests`, then the Entra Postman collection folder by folder | [step 4.3](https://github.com/debajdutta/spring-security-order-platform/compare/phase4-step2...phase4-step3) |
+| `phase4-step4` | Application tokens through Entra: the API requests the optional claim `idtyp` (Terraform); for a token with `idtyp=app` the application permission `Orders.Reader` also grants `orders.read`, so order-batch can read but not write, as with the auth-server; no marker → 403 | `terraform apply` in `infra/entra`, then the Entra collection's order-batch folder with a new token | [step 4.4](https://github.com/debajdutta/spring-security-order-platform/compare/phase4-step3...phase4-step4) |
 
 Notes for older tags:
 - **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
@@ -131,7 +133,8 @@ Notes for older tags:
   - [x] Step 4.1: Entra setup as code (Terraform, `infra/entra`)
   - [x] Step 4.2: first Entra tokens in Postman; comparison with the auth-server's tokens
   - [x] Step 4.3: order-service `entra` profile: claims mapping, `oid` as the user, all four users through Entra
-  - [ ] Service-to-service with an application permission (tokens without `scp`); both issuers at once
+  - [x] Step 4.4: service-to-service with an application permission (application tokens have no `scp`; `idtyp=app`)
+  - [ ] Both issuers at once
 - [ ] *Side track (planned): business rules and data-level access rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer and list filtering by region/team; after phase 3
 - [ ] auth-server persistence: users, clients and authorizations in a database; a persistent signing key
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)

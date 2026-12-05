@@ -37,6 +37,7 @@ enterprise applications (`feature_tags { enterprise = true }`) so they show in t
 - Scopes (delegated permissions): `Orders.Read`, `Orders.Write`
 - App roles: `Orders.Reader` (for users and apps), `Orders.Writer`, `Orders.Admin` (for users)
 - Token version 2
+- Optional claim `idtyp` in access tokens: `"idtyp": "app"` marks an application token (Client Credentials), so order-service can tell it from a user token
 
 **Permissions, already consented by Terraform (no consent screen for users)**
 - `ssop-postman`: `Orders.Read`, `Orders.Write`, and Microsoft Graph `openid`, `profile`, `offline_access`; sign-in callback `https://oauth.pstmn.io/v1/callback`
@@ -107,6 +108,7 @@ terraform apply       # creates them (type "yes")
 | The API's scopes | App registrations → `ssop-order-service-api` → Expose an API | Application ID URI `api://<client-id>`; scopes `Orders.Read`, `Orders.Write` |
 | The API's roles | … → App roles | `Orders.Reader` (users + applications), `Orders.Writer`, `Orders.Admin` (users) |
 | v2 tokens | … → Manifest | `"requestedAccessTokenVersion": 2` |
+| `idtyp` claim | … → Token configuration | Optional claim `idtyp`, token type *Access* |
 | Postman's sign-in | App registrations → `ssop-postman` → Authentication | Mobile and desktop applications: `https://oauth.pstmn.io/v1/callback` |
 | Postman's consent | … → API permissions | `Orders.Read`, `Orders.Write`, `openid`, `profile`, `offline_access`, each *Granted for <tenant>* |
 | Batch permission | App registrations → `ssop-order-batch` → API permissions | `Orders.Reader`, type **Application**, *Granted* |

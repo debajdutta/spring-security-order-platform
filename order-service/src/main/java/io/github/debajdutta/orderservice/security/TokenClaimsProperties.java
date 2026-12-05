@@ -35,20 +35,60 @@ import java.util.Map;
  *                       in the tenant, and {@code preferred_username} can be renamed, so it is never used to authorize.
  * @param roles          token role name to our role name ({@link Roles}), e.g. {@code Orders.Writer -> WRITER}
  * @param scopes         token scope name to our scope name, e.g. {@code Orders.Write -> orders.write}
+ * @param appToken       how application tokens (Client Credentials, no user) are recognised and what their roles
+ *                       grant; off by default
  */
 @ConfigurationProperties("app.security.token")
 public record TokenClaimsProperties(
         @DefaultValue("sub") String principalClaim,
         Map<String, String> roles,
-        Map<String, String> scopes) {
+        Map<String, String> scopes,
+        AppToken appToken) {
 
     public TokenClaimsProperties {
         roles = roles == null ? Map.of() : Map.copyOf(roles);
         scopes = scopes == null ? Map.of() : Map.copyOf(scopes);
+        appToken = appToken == null ? AppToken.OFF : appToken;
     }
 
-    /** Our auth-server's tokens: subject {@code sub}, names used as they are. */
+    /** Our auth-server's tokens: subject {@code sub}, names used as they are, no special handling of app tokens. */
     public static TokenClaimsProperties defaults() {
-        return new TokenClaimsProperties("sub", Map.of(), Map.of());
+        return new TokenClaimsProperties("sub", Map.of(), Map.of(), AppToken.OFF);
+    }
+
+    /**
+     * Application tokens ({@code app.security.token.app-token.*}): a client acting for itself (Client Credentials).
+     * <p>
+     * Why this exists: our rules need a scope AND a role. Our auth-server puts both into an application token
+     * ({@code scope: orders.read}, {@code roles: [READER]}). Microsoft Entra ID doesn't: an application permission
+     * arrives in {@code roles} only, with no {@code scp}, because there is no user who delegated anything. The
+     * application permission is the app's only grant, so it plays both parts: for an application token, a role
+     * listed in {@code roleScopes} also grants that scope. User tokens are never affected (their {@code scp} decides).
+     * <p>
+     * The token must say it is an application token: {@code claim} = {@code value} (Entra: {@code idtyp} =
+     * {@code app}, an optional claim requested in infra/entra/api.tf). "No {@code scp}" is not used as a sign: a
+     * token can lack it for other reasons, and guessing would fail open. Without the marker: no extra scope (403).
+     *
+     * @param claim      claim that marks an application token, e.g. {@code idtyp}; empty = feature off
+     * @param value      its value in application tokens, e.g. {@code app}
+     * @param roleScopes token role name (as in the token) to the scope it grants, e.g. {@code Orders.Reader -> orders.read}
+     */
+    public record AppToken(String claim, String value, Map<String, String> roleScopes) {
+
+        static final AppToken OFF = new AppToken(null, null, Map.of());
+
+        public AppToken {
+            roleScopes = roleScopes == null ? Map.of() : Map.copyOf(roleScopes);
+        }
+
+        /** True when application tokens are recognised (claim and value configured). */
+        public boolean enabled() {
+            return claim != null && !claim.isBlank() && value != null && !value.isBlank();
+        }
+
+        @Override
+        public String toString() {
+            return enabled() ? claim + "=" + value + ", role scopes=" + roleScopes : "off";
+        }
     }
 }
