@@ -1,5 +1,7 @@
 package io.github.debajdutta.orderservice.security;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -9,37 +11,83 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtGra
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Turns an access token into the authorities our access rules check.
  * <p>
- * Spring's default ({@link JwtGrantedAuthoritiesConverter}) reads only the {@code scope} claim
- * ({@code SCOPE_orders.read}). Our rules are role-based, so we add the token's {@code roles} claim:
+ * Spring's default ({@link JwtGrantedAuthoritiesConverter}) reads only the scopes: the {@code scope} claim (our
+ * auth-server, a list) or {@code scp} (Microsoft Entra ID, one space-separated string), giving
+ * {@code SCOPE_orders.read}. Our rules are role-based too, so the token's {@code roles} claim is added:
  * <pre>
- *   token:        "scope": ["orders.read", "orders.write"], "roles": ["READER"]
- *   authorities:  SCOPE_orders.read, SCOPE_orders.write, ROLE_READER
+ *   our auth-server:  "scope": ["orders.read", "orders.write"], "roles": ["READER"]
+ *   Entra:            "scp": "Orders.Read Orders.Write",        "roles": ["Orders.Reader"]
+ *   authorities:      SCOPE_orders.read, SCOPE_orders.write, ROLE_READER     (the same for both)
  * </pre>
- * SecurityConfig's rules require both: a scope (what the client app may do) and a role (what the user may do). The role hierarchy (ADMIN includes WRITER) is applied by SecurityConfig, not
- * here: the token carries only the role the user is assigned. A token without {@code roles}
- * (a user with no role, or a client acting for itself) gets scopes only.
+ * Provider names are translated with the mappings in {@link TokenClaimsProperties}: an empty mapping keeps names
+ * as they are; a configured mapping is an allow-list (unmapped names are dropped and logged at DEBUG).
  * <p>
- * Where roles appear differs per identity provider ({@code roles} in our auth-server and in
- * Microsoft Entra ID, {@code realm_access.roles} in Keycloak, ...), so this is the class to adapt
- * when the API trusts another provider.
+ * SecurityConfig's rules require both: a scope (what the client app may do) and a role (what the user may do).
+ * The role hierarchy (ADMIN includes WRITER) is applied by SecurityConfig, not here: the token carries only the
+ * role the user is assigned. A token without {@code roles} (a user with no role) gets scopes only; a token without
+ * scopes (an application token from Entra, Client Credentials) gets roles only.
+ * <p>
+ * Where roles appear differs per identity provider ({@code roles} in our auth-server and in Entra,
+ * {@code realm_access.roles} in Keycloak, ...), so this is the class to adapt when the API trusts another provider.
  */
 public class TokenAuthorities implements Converter<Jwt, Collection<GrantedAuthority>> {
 
     static final String ROLES_CLAIM = "roles";
+    private static final String SCOPE_PREFIX = "SCOPE_";
+    private static final String ROLE_PREFIX = "ROLE_";
+
+    private static final Logger log = LoggerFactory.getLogger(TokenAuthorities.class);
 
     private final JwtGrantedAuthoritiesConverter scopes = new JwtGrantedAuthoritiesConverter();
+    private final Map<String, String> roleMapping;
+    private final Map<String, String> scopeMapping;
+
+    /** Names used as they are (our auth-server's tokens). */
+    public TokenAuthorities() {
+        this(TokenClaimsProperties.defaults());
+    }
+
+    public TokenAuthorities(TokenClaimsProperties properties) {
+        this.roleMapping = properties.roles();
+        this.scopeMapping = properties.scopes();
+    }
 
     @Override
     public Collection<GrantedAuthority> convert(Jwt jwt) {
-        List<GrantedAuthority> authorities = new ArrayList<>(scopes.convert(jwt));
+        List<GrantedAuthority> authorities = new ArrayList<>();
+        for (GrantedAuthority scope : scopes.convert(jwt)) {
+            String name = translate(scope.getAuthority().substring(SCOPE_PREFIX.length()), scopeMapping, "scope");
+            if (name != null) {
+                authorities.add(new SimpleGrantedAuthority(SCOPE_PREFIX + name));
+            }
+        }
         List<String> roles = jwt.getClaimAsStringList(ROLES_CLAIM);
         if (roles != null) {
-            roles.forEach(role -> authorities.add(new SimpleGrantedAuthority("ROLE_" + role)));
+            for (String role : roles) {
+                String name = translate(role, roleMapping, "role");
+                if (name != null) {
+                    authorities.add(new SimpleGrantedAuthority(ROLE_PREFIX + name));
+                }
+            }
         }
         return authorities;
+    }
+
+    /** Our name for a token's role or scope; {@code null} = not in the allow-list, ignore it. */
+    private static String translate(String name, Map<String, String> mapping, String kind) {
+        if (mapping.isEmpty()) {
+            return name;
+        }
+        String ours = mapping.get(name);
+        if (ours == null) {
+            // DEBUG, not WARN: a token may legitimately carry roles or scopes meant for other APIs (e.g. openid)
+            log.debug("Ignored token {} '{}' (not mapped)", kind, LogSafe.value(name));
+        }
+        return ours;
     }
 }

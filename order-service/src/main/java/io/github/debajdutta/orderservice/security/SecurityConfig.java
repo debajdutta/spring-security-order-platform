@@ -1,5 +1,9 @@
 package io.github.debajdutta.orderservice.security;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -32,13 +36,14 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  * the token, so the API would be completely open. Every protection below must be declared explicitly.
  *
  * The API is an OAuth2 <b>resource server</b>: it doesn't know passwords. Users sign in at the
- * authorization server (our auth-server; later Microsoft Entra ID), which issues a signed JWT access
+ * authorization server (our auth-server, or Microsoft Entra ID with the profile "entra"), which issues a signed JWT access
  * token. Each request carries it as "Authorization: Bearer &lt;token&gt;". Spring Security verifies
  * the signature with the issuer's public keys (found via spring.security.oauth2.resourceserver.jwt.issuer-uri),
- * the issuer, the expiry and the audience (the token must be issued for "order-service",
+ * the issuer, the expiry and the audience (the token must be issued for this API,
  * spring.security.oauth2.resourceserver.jwt.audiences); {@link TokenAuthorities} turns the token's roles and
- * scopes into authorities.
- * The user is the token's subject ("sub", e.g. "penn").
+ * scopes into authorities, translating the provider's names into ours ({@link TokenClaimsProperties}).
+ * The user is the claim configured as app.security.token.principal-claim: "sub" for our auth-server (e.g. "penn"),
+ * "oid" for Microsoft Entra ID (profile "entra").
  * This class only decides what each role may do, so changing who issues the tokens does not change these rules.
  *
  * How a request is handled:
@@ -50,7 +55,7 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  *   - Every request is logged in one line by {@link AccessLogFilter} (caller, client app, roles, scopes, status).
  *   - The authenticated user is available to the rest of the app through the
  *     {@link org.springframework.security.core.context.SecurityContext SecurityContext}
- *     (SecurityContextActorProvider fills createdBy / updatedBy with the token's subject).
+ *     (SecurityContextActorProvider fills createdBy / updatedBy with the caller: "sub", or "oid" with Entra).
  *
  * Access rules (checked top to bottom, first match wins). Order endpoints need BOTH a scope (what the
  * client app was allowed to do) AND a role (what the user may do): effective access is the intersection.
@@ -75,10 +80,21 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  */
 @Configuration
 @EnableMethodSecurity // enables @PreAuthorize on methods (e.g. OrderService ownership rules)
+@EnableConfigurationProperties(TokenClaimsProperties.class)
 public class SecurityConfig {
 
+    private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
+
     @Bean
-    SecurityFilterChain apiSecurity(HttpSecurity http, RoleHierarchy roleHierarchy) throws Exception {
+    SecurityFilterChain apiSecurity(HttpSecurity http, RoleHierarchy roleHierarchy, TokenClaimsProperties tokenClaims,
+                                    @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri:}") String issuer,
+                                    @Value("${spring.security.oauth2.resourceserver.jwt.audiences:}") String audiences)
+            throws Exception {
+        // Once at startup: which tokens this API trusts and how it reads them (no secrets here, IDs only)
+        log.info("Access tokens: issuer={}, audience={}, principal claim={}, role mapping={}, scope mapping={}",
+                issuer, audiences, tokenClaims.principalClaim(),
+                tokenClaims.roles().isEmpty() ? "none (names as in the token)" : tokenClaims.roles(),
+                tokenClaims.scopes().isEmpty() ? "none (names as in the token)" : tokenClaims.scopes());
         var read = scopeAndRole("orders.read", READER, roleHierarchy);
         var write = scopeAndRole("orders.write", WRITER, roleHierarchy);
         var delete = scopeAndRole("orders.write", ADMIN, roleHierarchy);
@@ -98,7 +114,7 @@ public class SecurityConfig {
                 // Bearer tokens: verify the JWT, build authorities from its roles and scopes;
                 // our 401 handler for missing, invalid or expired tokens...
                 .oauth2ResourceServer(resourceServer -> resourceServer
-                        .jwt(jwt -> jwt.jwtAuthenticationConverter(tokenAuthenticationConverter()))
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(tokenAuthenticationConverter(tokenClaims)))
                         .authenticationEntryPoint(ProblemDetailsSecurityHandlers.unauthorized()))
                 // One INFO line per request (who, which app, rights, status), wrapping token validation and the rules
                 .addFilterBefore(new AccessLogFilter(), BearerTokenAuthenticationFilter.class)
@@ -125,11 +141,14 @@ public class SecurityConfig {
 
     /**
      * Builds the {@link org.springframework.security.core.Authentication Authentication} for a verified token:
-     * principal name = the "sub" claim (Spring's default), authorities from {@link TokenAuthorities}.
+     * principal name = the configured claim ({@code sub} by default, {@code oid} with Entra), authorities from
+     * {@link TokenAuthorities}. The principal name is what {@code Authentication.getName()} returns, so it is
+     * the caller in the access log, {@code createdBy} / {@code updatedBy}, and the "own orders" check (OrderAccess).
      */
-    static JwtAuthenticationConverter tokenAuthenticationConverter() {
+    static JwtAuthenticationConverter tokenAuthenticationConverter(TokenClaimsProperties tokenClaims) {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
-        converter.setJwtGrantedAuthoritiesConverter(new TokenAuthorities());
+        converter.setPrincipalClaimName(tokenClaims.principalClaim());
+        converter.setJwtGrantedAuthoritiesConverter(new TokenAuthorities(tokenClaims));
         return converter;
     }
 

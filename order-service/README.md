@@ -118,8 +118,95 @@ Upgrading from phase 2: the old user tables are no longer used. To remove them f
 
 ## Tokens from Microsoft Entra ID (phase 4, in progress)
 
-Phase 4 makes order-service accept tokens from Microsoft Entra ID as well. The Entra setup is created with Terraform in
-[`infra/entra`](../infra/entra/). Entra tokens carry the same ideas as our auth-server's, under different names:
+**What this does.** With the profile `entra`, order-service trusts **Microsoft Entra ID** instead of our auth-server.
+The access rules stay exactly the same (scope AND role, role hierarchy, ownership). What changes is how the token is
+read: Entra uses its own names, which are translated into ours at the edge, and the user is identified by Entra's `oid`.
+
+**What changes with the profile `entra`** ([`application-entra.properties`](src/main/resources/application-entra.properties)):
+
+| | default (our auth-server) | profile `entra` |
+|---|---|---|
+| trusted issuer | `http://localhost:9000` | `https://login.microsoftonline.com/<tenant>/v2.0` (`ENTRA_ISSUER_URI`) |
+| required audience | `order-service` | the API's client ID (`ENTRA_API_CLIENT_ID`) |
+| the user (log, `createdBy`, "own orders") | `sub` (`penn`) | `oid` (penn's object ID) |
+| roles | as in the token (`READER`) | `Orders.Reader` → `READER`, `Orders.Writer` → `WRITER`, `Orders.Admin` → `ADMIN` |
+| scopes | as in the token (`orders.read`) | `scp` `Orders.Read` → `orders.read`, `Orders.Write` → `orders.write` |
+| other roles/scopes in the token | used as they are | **ignored** (allow-list) |
+
+Why a mapping instead of renaming the roles in Entra: `Orders.Reader` is Entra's naming convention, and the next
+provider (Keycloak, Okta) has yet another. The mapping keeps the provider's model out of our rules (an
+"anti-corruption layer"); it lives in [`TokenClaimsProperties`](src/main/java/io/github/debajdutta/orderservice/security/TokenClaimsProperties.java)
+and [`TokenAuthorities`](src/main/java/io/github/debajdutta/orderservice/security/TokenAuthorities.java). Why an
+allow-list: a role someone adds in Entra, even one called `ADMIN`, must not turn into our `ROLE_ADMIN` by accident.
+Why `oid`: Entra's `sub` is different for every application (pairwise), and `preferred_username` can be renamed;
+`oid` is the user's stable ID in the tenant.
+
+**Run it**
+
+1. `infra/entra` applied (see [infra/entra/README.md](../infra/entra/README.md)); it writes
+   `infra/entra/generated/entra.env` with `ENTRA_ISSUER_URI` and `ENTRA_API_CLIENT_ID`.
+2. `SPRING_PROFILES_ACTIVE=entra ./start.sh --skip-tests` (start.sh loads `entra.env`; without it, it stops and says so).
+   The auth-server is not needed. At startup you should see:
+   ```
+   Profile entra: trusting tokens from https://login.microsoftonline.com/<tenant>/v2.0
+   ... SecurityConfig : Access tokens: issuer=https://login.microsoftonline.com/<tenant>/v2.0, audience=<api-client-id>,
+       principal claim=oid, role mapping={Orders.Reader=READER, ...}, scope mapping={Orders.Read=orders.read, ...}
+   ```
+3. Postman: import [`postman/order-service-entra.postman_collection.json`](postman/order-service-entra.postman_collection.json)
+   and the environment Terraform generated (`infra/entra/generated/order-service-entra.postman_environment.json`),
+   select **order-service entra**. Run the folders top to bottom; each user folder has its own token (folder →
+   Authorization → Get New Access Token → pick the account; passwords in `infra/entra/generated/test-users.txt`).
+
+**What you should see** (each request has a test for the status)
+
+| Folder | Request | Status | Why |
+|---|---|---|---|
+| as paige (Orders.Reader) | list | 200 | `READER` + `orders.read` |
+| | create | 403 | her `scp` has `Orders.Write` (the app may write), but her role is Reader |
+| as noah (no role) | list | 403 | no `roles` claim |
+| as ada - setup | create | 201 | `createdBy` = ada's `oid` |
+| as penn (Orders.Writer) | create | 201 | `createdBy` = penn's `oid` |
+| | change own order | 200 | ownership: he created it |
+| | change ada's order | 403 | not his |
+| | delete | 403 | needs ADMIN |
+| as ada (Orders.Admin) | change penn's order, delete both | 200, 204, 204 | ADMIN |
+| as order-batch | list | **403** | application token: `roles=[READER]` but no `scp`, so no scope. Handled in the next step |
+
+Access log, one line per call:
+```
+GET  /api/v1/orders -> 200 (15 ms) user=<paige's oid> client=<postman client id> roles=[READER] scopes=[orders.read, orders.write]
+POST /api/v1/orders -> 403 (4 ms) user=<paige's oid> client=<postman client id> roles=[READER] scopes=[orders.read, orders.write]
+GET  /api/v1/orders -> 403 (3 ms) user=<batch service principal> client=<batch client id> roles=[READER] scopes=[]
+```
+The roles and scopes are the mapped ones, exactly what the rules checked. To see what was dropped from a token:
+`LOGGING_LEVEL_IO_GITHUB_DEBAJDUTTA_ORDERSERVICE_SECURITY=DEBUG` (or the `debug` profile) →
+`Ignored token role 'ADMIN' (not mapped)`.
+
+**Negative checks:** an auth-server token sent to the `entra` profile gets **401** ("no matching key(s) found": it's
+signed with keys Entra doesn't have), and an Entra token sent to the default profile gets the same 401. The log line
+shows which is which:
+```
+GET /api/v1/orders -> 401 (3 ms) user=- reason="... no matching key(s) found" token(unverified): iss=http://localhost:9000 kid=...
+```
+
+**Good to know:** orders created with auth-server tokens have `createdBy` = `penn`; under Entra penn is his `oid`, so
+he can't change those older orders, only the ones he creates with an Entra token. One identity per issuer is a real
+design question: it comes back when the API trusts both issuers at once.
+
+**Tests:** [`EntraTokenSecurityIntegrationTest`](src/test/java/io/github/debajdutta/orderservice/security/EntraTokenSecurityIntegrationTest.java)
+runs the real `entra` profile with Entra-shaped tokens (the decoder is mocked, so no tenant is needed);
+`TokenAuthoritiesTest` covers the mapping, the allow-list and the `oid` principal.
+
+### What Entra's tokens contain (step 4.2)
+
+Before the profile existed, an Entra token got **401**. The response header and the access log say why:
+```
+WWW-Authenticate: Bearer error="invalid_token", error_description="An error occurred while attempting to decode the Jwt:
+  Signed JWT rejected: Another algorithm expected, or no matching key(s) found"
+```
+The token's `kid` (key ID) is not among the auth-server's keys (`http://localhost:9000/oauth2/jwks`), so the
+signature can't be verified. The signature is checked **first**: until it is valid, nothing in the token (`iss`,
+`aud`, `exp`) can be trusted, so those claims are never even looked at.
 
 | | our auth-server | Microsoft Entra ID (v2 token) |
 |---|---|---|
@@ -130,16 +217,6 @@ Phase 4 makes order-service accept tokens from Microsoft Entra ID as well. The E
 | scopes | `scope`: array, `orders.read` | `scp`: one space-separated string, `Orders.Read Orders.Write` |
 | roles | `roles: ["READER"]` | `roles: ["Orders.Reader"]` |
 | a backend job's token | `roles` + `scope` | `roles` (application permission), **no `scp`** |
-
-Until order-service is configured for Entra (next step), an Entra token gets **401**. The response header and the
-access log say why:
-```
-WWW-Authenticate: Bearer error="invalid_token", error_description="An error occurred while attempting to decode the Jwt:
-  Signed JWT rejected: Another algorithm expected, or no matching key(s) found"
-```
-The token's `kid` (key ID) is not among the auth-server's keys (`http://localhost:9000/oauth2/jwks`), so the
-signature can't be verified. The signature is checked **first**: until it is valid, nothing in the token (`iss`,
-`aud`, `exp`) can be trusted, so those claims are never even looked at.
 
 **Two kinds of Entra token** (claims you can check against `terraform output`):
 
@@ -154,23 +231,29 @@ signature can't be verified. The signature is checked **first**: until it is val
 | `name`, `preferred_username`, `sid` | the person and their sign-in session | absent |
 
 Note that paige's token carries `Orders.Write` in `scp` although she is only a Reader: `scp` limits the **app**,
-`roles` limits the **user**. order-service requires both (scope AND role), so she will still get 403 on writes.
-
-**Postman:** import [`postman/order-service-entra.postman_collection.json`](postman/order-service-entra.postman_collection.json)
-together with the environment that Terraform generates (`infra/entra/generated/order-service-entra.postman_environment.json`),
-select **order-service entra**, then Get New Access Token and sign in as a test user from `infra/entra/generated/test-users.txt`.
+`roles` limits the **user**. order-service requires both (scope AND role), so she gets 403 on writes.
 
 ## Logging
 
 **Access log (always on, INFO):** one line per API request, by `security/AccessLogFilter`:
 ```
-GET  /api/v1/orders -> 200 (12 ms) sub=paige client=postman roles=[READER] scopes=[openid, orders.read]
-POST /api/v1/orders -> 403 (3 ms) sub=order-batch client=order-batch roles=[READER] scopes=[orders.read]
-GET  /api/v1/orders -> 401 (2 ms) sub=- reason="An error occurred while attempting to decode the Jwt: The aud claim is not valid"
+GET  /api/v1/orders -> 200 (12 ms) user=paige client=postman roles=[READER] scopes=[openid, orders.read]
+POST /api/v1/orders -> 403 (3 ms) user=order-batch client=order-batch roles=[READER] scopes=[orders.read]
+GET  /api/v1/orders -> 401 (2 ms) user=- reason="An error occurred while attempting to decode the Jwt: The aud claim is not valid" token(unverified): iss=http://localhost:9000 kid=8f2c...
 ```
-- Who called (`sub`), through which app (`client_id`, or `azp` for Entra), with which rights, and the result. A 401
-  shows **why** the token was rejected (expired, wrong audience, bad signature), without debug logging.
+- Who called (`user`: the token's `sub`, or `oid` with the `entra` profile), through which app (`client_id`, or `azp`
+  for Entra), with which rights (the effective roles and scopes, after Entra's names are mapped), and the result.
+  A 401 shows **why** the token was rejected (expired, wrong audience, bad signature), without debug logging,
+  and **where the token claims to come from**: its `iss` and the `kid` of its signing key. "No matching key(s)
+  found" looks the same for a token from the wrong issuer, from another tenant, or signed with a key the issuer has
+  replaced (our auth-server makes a new key at every restart); `iss` and `kid` tell them apart. Both are read
+  without verifying the token (it was just rejected), hence the `unverified` label: they are only logged, never
+  used, and sanitized like every other value.
+- **Once at startup (INFO):** which tokens are trusted and how they're read: `Access tokens: issuer=..., audience=...,
+  principal claim=..., role mapping=..., scope mapping=...`. The first thing to check when every call gets 401 or 403.
 - Never logged: the token, request bodies, query strings. `/actuator/health` is skipped (probe noise).
+- Handled exceptions are not logged again (`spring.mvc.log-resolved-exception=false`): with DevTools, Spring would
+  log every deliberate 403/404/409 as a WARN `Resolved [...]` line; the access log already shows the request and status.
 - Logger `io.github.debajdutta.orderservice.access` (raise to WARN to silence it).
 
 **Debug logging (off by default):** `SPRING_PROFILES_ACTIVE=debug ./start.sh --skip-tests` loads

@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "0dba20c3-0e01-4ba9-b81e-2f97b16322e1",
     "name": "order-service (Microsoft Entra ID)",
-    "description": "Requests to order-service with access tokens from **Microsoft Entra ID**.\n\nSetup: run Terraform in infra/entra, then import infra/entra/generated/order-service-entra.postman_environment.json and select the environment **order-service entra**. No IDs or secrets are stored in this collection; they all come from that git-ignored environment.\n\nUser token: collection → Authorization → Get New Access Token → Microsoft sign-in as a test user (names and passwords in infra/entra/generated/test-users.txt) → Use Token. If the browser stops at 'Your call is authenticated', allow pop-ups for oauth.pstmn.io.\n\nBatch token: folder 'as order-batch' → Authorization → Get New Access Token (no sign-in, Client Credentials).\n\nDecode the tokens at jwt.io and compare them with the auth-server's (see the Phase 4 section of the README).",
+    "description": "Requests to order-service with access tokens from **Microsoft Entra ID**. Start order-service with the Entra profile: `SPRING_PROFILES_ACTIVE=entra ./start.sh --skip-tests`.\n\nSetup: run Terraform in infra/entra, then import infra/entra/generated/order-service-entra.postman_environment.json and select the environment **order-service entra**. No IDs or secrets are stored in this collection; they all come from that git-ignored environment.\n\nRun the folders top to bottom. Each user folder has its own token: Authorization tab of the folder -> Get New Access Token -> pick the account on the Microsoft page (names and passwords in infra/entra/generated/test-users.txt) -> Use Token. If the browser stops at 'Your call is authenticated', allow pop-ups for oauth.pstmn.io.\n\nEach request has a test that checks the expected status; the order-service console shows one access-log line per call (user = the caller's oid).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -72,11 +72,99 @@
   },
   "item": [
     {
-      "name": "as a signed-in user (Authorization Code + PKCE)",
-      "description": "Uses the collection's token: sign in as ssop.paige, ssop.penn, ssop.ada or ssop.noah. To switch user, sign out at https://login.microsoftonline.com/common/oauth2/v2.0/logout (or use a private window).",
+      "name": "as paige (Orders.Reader)",
+      "description": "Get New Access Token on this folder: the Microsoft page lets you pick the account (prompt=select_account). Sign in as ssop.paige.",
+      "auth": {
+        "type": "oauth2",
+        "oauth2": [
+          {
+            "key": "tokenName",
+            "value": "Entra: paige",
+            "type": "string"
+          },
+          {
+            "key": "grant_type",
+            "value": "authorization_code_with_pkce",
+            "type": "string"
+          },
+          {
+            "key": "authUrl",
+            "value": "{{entraAuthUrl}}",
+            "type": "string"
+          },
+          {
+            "key": "accessTokenUrl",
+            "value": "{{entraTokenUrl}}",
+            "type": "string"
+          },
+          {
+            "key": "clientId",
+            "value": "{{entraPostmanClientId}}",
+            "type": "string"
+          },
+          {
+            "key": "scope",
+            "value": "{{entraUserScopes}}",
+            "type": "string"
+          },
+          {
+            "key": "redirect_uri",
+            "value": "https://oauth.pstmn.io/v1/callback",
+            "type": "string"
+          },
+          {
+            "key": "useBrowser",
+            "value": true,
+            "type": "boolean"
+          },
+          {
+            "key": "challengeAlgorithm",
+            "value": "S256",
+            "type": "string"
+          },
+          {
+            "key": "state",
+            "value": "{{$randomUUID}}",
+            "type": "string"
+          },
+          {
+            "key": "client_authentication",
+            "value": "body",
+            "type": "string"
+          },
+          {
+            "key": "addTokenTo",
+            "value": "header",
+            "type": "string"
+          },
+          {
+            "key": "authRequestParams",
+            "value": [
+              {
+                "key": "prompt",
+                "value": "select_account",
+                "enabled": true,
+                "send_as": "request_url"
+              }
+            ],
+            "type": "any"
+          }
+        ]
+      },
       "item": [
         {
-          "name": "List orders",
+          "name": "paige can list -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [],
@@ -97,11 +185,22 @@
                 }
               ]
             },
-            "description": "Calls order-service with the Entra access token. Until order-service trusts Entra (phase 4, step 4.3) the answer is 401: the order-service access log shows why."
+            "description": "Orders.Reader -> READER, scp Orders.Read -> orders.read. Log: user=<paige's oid> roles=[READER] scopes=[orders.read, orders.write]"
           }
         },
         {
-          "name": "Create order",
+          "name": "paige cannot create -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -121,18 +220,682 @@
                 "orders"
               ]
             },
+            "description": "Her token's scp includes Orders.Write (Postman may write), but her role is Reader: scope AND role -> 403.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "as noah (no role)",
+      "description": "Get New Access Token on this folder: the Microsoft page lets you pick the account (prompt=select_account). Sign in as ssop.noah.",
+      "auth": {
+        "type": "oauth2",
+        "oauth2": [
+          {
+            "key": "tokenName",
+            "value": "Entra: noah",
+            "type": "string"
+          },
+          {
+            "key": "grant_type",
+            "value": "authorization_code_with_pkce",
+            "type": "string"
+          },
+          {
+            "key": "authUrl",
+            "value": "{{entraAuthUrl}}",
+            "type": "string"
+          },
+          {
+            "key": "accessTokenUrl",
+            "value": "{{entraTokenUrl}}",
+            "type": "string"
+          },
+          {
+            "key": "clientId",
+            "value": "{{entraPostmanClientId}}",
+            "type": "string"
+          },
+          {
+            "key": "scope",
+            "value": "{{entraUserScopes}}",
+            "type": "string"
+          },
+          {
+            "key": "redirect_uri",
+            "value": "https://oauth.pstmn.io/v1/callback",
+            "type": "string"
+          },
+          {
+            "key": "useBrowser",
+            "value": true,
+            "type": "boolean"
+          },
+          {
+            "key": "challengeAlgorithm",
+            "value": "S256",
+            "type": "string"
+          },
+          {
+            "key": "state",
+            "value": "{{$randomUUID}}",
+            "type": "string"
+          },
+          {
+            "key": "client_authentication",
+            "value": "body",
+            "type": "string"
+          },
+          {
+            "key": "addTokenTo",
+            "value": "header",
+            "type": "string"
+          },
+          {
+            "key": "authRequestParams",
+            "value": [
+              {
+                "key": "prompt",
+                "value": "select_account",
+                "enabled": true,
+                "send_as": "request_url"
+              }
+            ],
+            "type": "any"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "noah (no role) -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders?size=5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders"
+              ],
+              "query": [
+                {
+                  "key": "size",
+                  "value": "5"
+                }
+              ]
             },
-            "description": "Create an order with the Entra access token (401 until step 4.3; afterwards depends on scope and role)."
+            "description": "Signed in, scp present, but no app role: no roles claim -> 403."
+          }
+        }
+      ]
+    },
+    {
+      "name": "as ada (Orders.Admin) - setup",
+      "description": "Get New Access Token on this folder: the Microsoft page lets you pick the account (prompt=select_account). Sign in as ssop.ada.",
+      "auth": {
+        "type": "oauth2",
+        "oauth2": [
+          {
+            "key": "tokenName",
+            "value": "Entra: ada",
+            "type": "string"
+          },
+          {
+            "key": "grant_type",
+            "value": "authorization_code_with_pkce",
+            "type": "string"
+          },
+          {
+            "key": "authUrl",
+            "value": "{{entraAuthUrl}}",
+            "type": "string"
+          },
+          {
+            "key": "accessTokenUrl",
+            "value": "{{entraTokenUrl}}",
+            "type": "string"
+          },
+          {
+            "key": "clientId",
+            "value": "{{entraPostmanClientId}}",
+            "type": "string"
+          },
+          {
+            "key": "scope",
+            "value": "{{entraUserScopes}}",
+            "type": "string"
+          },
+          {
+            "key": "redirect_uri",
+            "value": "https://oauth.pstmn.io/v1/callback",
+            "type": "string"
+          },
+          {
+            "key": "useBrowser",
+            "value": true,
+            "type": "boolean"
+          },
+          {
+            "key": "challengeAlgorithm",
+            "value": "S256",
+            "type": "string"
+          },
+          {
+            "key": "state",
+            "value": "{{$randomUUID}}",
+            "type": "string"
+          },
+          {
+            "key": "client_authentication",
+            "value": "body",
+            "type": "string"
+          },
+          {
+            "key": "addTokenTo",
+            "value": "header",
+            "type": "string"
+          },
+          {
+            "key": "authRequestParams",
+            "value": [
+              {
+                "key": "prompt",
+                "value": "select_account",
+                "enabled": true,
+                "send_as": "request_url"
+              }
+            ],
+            "type": "any"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "ada creates an order (entraAdaOrderId)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set(\"entraAdaOrderId\", pm.response.json().id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders"
+              ]
+            },
+            "description": "createdBy = ada's oid. Used below to show penn can't change it.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "as penn (Orders.Writer)",
+      "description": "Get New Access Token on this folder: the Microsoft page lets you pick the account (prompt=select_account). Sign in as ssop.penn.",
+      "auth": {
+        "type": "oauth2",
+        "oauth2": [
+          {
+            "key": "tokenName",
+            "value": "Entra: penn",
+            "type": "string"
+          },
+          {
+            "key": "grant_type",
+            "value": "authorization_code_with_pkce",
+            "type": "string"
+          },
+          {
+            "key": "authUrl",
+            "value": "{{entraAuthUrl}}",
+            "type": "string"
+          },
+          {
+            "key": "accessTokenUrl",
+            "value": "{{entraTokenUrl}}",
+            "type": "string"
+          },
+          {
+            "key": "clientId",
+            "value": "{{entraPostmanClientId}}",
+            "type": "string"
+          },
+          {
+            "key": "scope",
+            "value": "{{entraUserScopes}}",
+            "type": "string"
+          },
+          {
+            "key": "redirect_uri",
+            "value": "https://oauth.pstmn.io/v1/callback",
+            "type": "string"
+          },
+          {
+            "key": "useBrowser",
+            "value": true,
+            "type": "boolean"
+          },
+          {
+            "key": "challengeAlgorithm",
+            "value": "S256",
+            "type": "string"
+          },
+          {
+            "key": "state",
+            "value": "{{$randomUUID}}",
+            "type": "string"
+          },
+          {
+            "key": "client_authentication",
+            "value": "body",
+            "type": "string"
+          },
+          {
+            "key": "addTokenTo",
+            "value": "header",
+            "type": "string"
+          },
+          {
+            "key": "authRequestParams",
+            "value": [
+              {
+                "key": "prompt",
+                "value": "select_account",
+                "enabled": true,
+                "send_as": "request_url"
+              }
+            ],
+            "type": "any"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "penn creates an order (entraPennOrderId)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set(\"entraPennOrderId\", pm.response.json().id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders"
+              ]
+            },
+            "description": "createdBy = penn's oid (not 'penn'): the identity is the token's oid.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99\n}"
+            }
+          }
+        },
+        {
+          "name": "penn changes status of his own order -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/{{entraPennOrderId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "{{entraPennOrderId}}",
+                "status"
+              ]
+            },
+            "description": "Ownership: createdBy equals his oid.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"CONFIRMED\"\n}"
+            }
+          }
+        },
+        {
+          "name": "penn cannot change ada's order -> 403 (ownership)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/{{entraAdaOrderId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "{{entraAdaOrderId}}",
+                "status"
+              ]
+            },
+            "description": "Writer, but not the creator.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"CONFIRMED\"\n}"
+            }
+          }
+        },
+        {
+          "name": "penn cannot delete -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/{{entraPennOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "{{entraPennOrderId}}"
+              ]
+            },
+            "description": "Delete needs ADMIN."
+          }
+        }
+      ]
+    },
+    {
+      "name": "as ada (Orders.Admin)",
+      "description": "Get New Access Token on this folder: the Microsoft page lets you pick the account (prompt=select_account). Sign in as ssop.ada (token from the setup folder can't be shared: get one here too).",
+      "auth": {
+        "type": "oauth2",
+        "oauth2": [
+          {
+            "key": "tokenName",
+            "value": "Entra: ada",
+            "type": "string"
+          },
+          {
+            "key": "grant_type",
+            "value": "authorization_code_with_pkce",
+            "type": "string"
+          },
+          {
+            "key": "authUrl",
+            "value": "{{entraAuthUrl}}",
+            "type": "string"
+          },
+          {
+            "key": "accessTokenUrl",
+            "value": "{{entraTokenUrl}}",
+            "type": "string"
+          },
+          {
+            "key": "clientId",
+            "value": "{{entraPostmanClientId}}",
+            "type": "string"
+          },
+          {
+            "key": "scope",
+            "value": "{{entraUserScopes}}",
+            "type": "string"
+          },
+          {
+            "key": "redirect_uri",
+            "value": "https://oauth.pstmn.io/v1/callback",
+            "type": "string"
+          },
+          {
+            "key": "useBrowser",
+            "value": true,
+            "type": "boolean"
+          },
+          {
+            "key": "challengeAlgorithm",
+            "value": "S256",
+            "type": "string"
+          },
+          {
+            "key": "state",
+            "value": "{{$randomUUID}}",
+            "type": "string"
+          },
+          {
+            "key": "client_authentication",
+            "value": "body",
+            "type": "string"
+          },
+          {
+            "key": "addTokenTo",
+            "value": "header",
+            "type": "string"
+          },
+          {
+            "key": "authRequestParams",
+            "value": [
+              {
+                "key": "prompt",
+                "value": "select_account",
+                "enabled": true,
+                "send_as": "request_url"
+              }
+            ],
+            "type": "any"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "ada changes penn's order -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/{{entraPennOrderId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "{{entraPennOrderId}}",
+                "status"
+              ]
+            },
+            "description": "ADMIN may change any order.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"SHIPPED\"\n}"
+            }
+          }
+        },
+        {
+          "name": "ada deletes penn's order -> 204",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/{{entraPennOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "{{entraPennOrderId}}"
+              ]
+            },
+            "description": "ADMIN may delete."
+          }
+        },
+        {
+          "name": "ada deletes her order -> 204 (cleanup)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/{{entraAdaOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "{{entraAdaOrderId}}"
+              ]
+            },
+            "description": "Cleanup."
           }
         }
       ]
     },
     {
       "name": "as order-batch (Client Credentials, no user)",
-      "description": "The backend job's own token: roles [Orders.Reader] (application permission), no scp.",
+      "description": "The backend job's own token: roles [Orders.Reader] (application permission), no scp. Get New Access Token on this folder (no sign-in).",
       "auth": {
         "type": "oauth2",
         "oauth2": [
@@ -180,7 +943,18 @@
       },
       "item": [
         {
-          "name": "List orders",
+          "name": "order-batch list -> 403 (no scp; next step)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [],
@@ -201,10 +975,20 @@
                 }
               ]
             },
-            "description": "Calls order-service with the Entra access token. Until order-service trusts Entra (phase 4, step 4.3) the answer is 401: the order-service access log shows why."
+            "description": "Application token: roles=[READER] but scopes=[] -> the scope-AND-role rule says 403. How application tokens are authorized is phase 4 step 4.4."
           }
         }
       ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "entraPennOrderId",
+      "value": ""
+    },
+    {
+      "key": "entraAdaOrderId",
+      "value": ""
     }
   ]
 }
