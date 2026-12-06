@@ -114,7 +114,7 @@ terraform apply       # creates them (type "yes")
 | Batch permission | App registrations → `ssop-order-batch` → API permissions | `Orders.Reader`, type **Application**, *Granted* |
 | Who has which role | Enterprise applications → `ssop-order-service-api` → Users and groups | paige Reader, penn Writer, ada Admin, and the batch app with Reader; noah absent |
 
-**Next:** import `generated/order-service-entra.postman_environment.json` into Postman with the collection
+**Then:** import `generated/order-service-entra.postman_environment.json` into Postman with the collection
 `order-service/postman/order-service-entra.postman_collection.json` to get Entra tokens for the test users and the batch job
 (see the Entra section of [order-service/README.md](../../order-service/README.md)).
 

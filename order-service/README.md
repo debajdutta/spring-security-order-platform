@@ -13,7 +13,7 @@ See the [root README](../README.md) for the platform overview, the phases, tags 
 
 ## Features
 
-- **Secured with Spring Security (OAuth2 resource server):** JWT access tokens from the auth-server, verified with its public keys; roles from the token's `roles` claim; per-endpoint role rules with a role hierarchy, and a method-level **ownership rule** (writers change only their own orders)
+- **Secured with Spring Security (OAuth2 resource server):** JWT access tokens from our auth-server and/or Microsoft Entra ID (one Spring profile per token issuer), each verified with its issuer's public keys; roles from the token's `roles` claim, Entra's names mapped to ours; per-endpoint role rules with a role hierarchy, and a method-level **ownership rule** (writers change only their own orders)
 - CRUD API for orders with a **status lifecycle** enforced in the domain (`CREATED → CONFIRMED → SHIPPED → DELIVERED`, or `→ CANCELLED`)
 - **Search endpoint** with its own API vocabulary, explicit request/response mapping and a hand-written JPQL query
 - **API versioning** in the URL (`/api/v1/...`) using Spring Framework 7's built-in support
@@ -59,7 +59,7 @@ order-service is an OAuth2 **resource server**: it never sees passwords. Users s
 `Authorization: Bearer <token>`. The API is **stateless** (no session, CSRF protection off).
 
 **How a token is checked** (Spring Security; the trusted issuers are configured under `app.security.*`, see
-[Trusting two token issuers](#trusting-two-token-issuers-phase-4-step-45)):
+[Trusting two token issuers](#trusting-two-token-issuers)):
 1. Choose the issuer from the token's `iss`; only trusted issuers are used (default: our auth-server). On its first
    token, read the issuer's discovery document and download its public keys (JWKS).
 2. Verify the token's signature with the key named by its `kid`, then the issuer (`iss`), the expiry (`exp`) and the
@@ -118,7 +118,7 @@ Roles are taken from the token, so a role change at the auth-server applies with
 Upgrading from phase 2: the old user tables are no longer used. To remove them from MySQL:
 `DROP TABLE app_user_roles; DROP TABLE app_users;`
 
-## Tokens from Microsoft Entra ID (phase 4, in progress)
+## Tokens from Microsoft Entra ID
 
 **What this does.** With the profile `entra`, order-service trusts **Microsoft Entra ID** instead of our auth-server.
 The access rules stay exactly the same (scope AND role, role hierarchy, ownership). What changes is how the token is
@@ -141,7 +141,7 @@ provider (Keycloak, Okta) has yet another. The mapping keeps the provider's mode
 and [`TokenAuthorities`](src/main/java/io/github/debajdutta/orderservice/security/TokenAuthorities.java). Why an
 allow-list: a role someone adds in Entra, even one called `ADMIN`, must not turn into our `ROLE_ADMIN` by accident.
 Why `oid`: Entra's `sub` is different for every application (pairwise), and `preferred_username` can be renamed;
-`oid` is the user's stable ID in the tenant. Why the `entra:` prefix: see [Trusting two token issuers](#trusting-two-token-issuers-phase-4-step-45).
+`oid` is the user's stable ID in the tenant. Why the `entra:` prefix: see [Trusting two token issuers](#trusting-two-token-issuers).
 
 **Run it**
 
@@ -222,7 +222,7 @@ design question: it comes back when the API trusts both issuers at once.
 runs the real `entra` profile with Entra-shaped tokens (the decoder is mocked, so no tenant is needed);
 `TokenAuthoritiesTest` covers the mapping, the allow-list and the `oid` principal.
 
-### What Entra's tokens contain (step 4.2)
+### What Entra's tokens contain
 
 Before the profile existed, an Entra token got **401**. The response header and the access log say why:
 ```
@@ -258,7 +258,7 @@ signature can't be verified. The signature is checked **first**: until it is val
 Note that paige's token carries `Orders.Write` in `scp` although she is only a Reader: `scp` limits the **app**,
 `roles` limits the **user**. order-service requires both (scope AND role), so she gets 403 on writes.
 
-## Trusting two token issuers (phase 4, step 4.5)
+## Trusting two token issuers
 
 **What this does.** One running order-service accepts access tokens from **our auth-server and Microsoft Entra ID at
 the same time**. Each issuer has its own users, keys, audience and claim names; each token is verified and read with

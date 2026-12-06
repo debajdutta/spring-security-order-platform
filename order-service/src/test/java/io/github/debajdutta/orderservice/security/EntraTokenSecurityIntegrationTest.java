@@ -38,7 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * {@code roles: ["Orders.Writer"]}) must give exactly the same decisions as our auth-server's tokens
  * ({@link OrderSecurityIntegrationTest}), and the caller must be the token's {@code oid}, prefixed {@code entra:}.
  * <p>
- * The tokens are built here with the claims Entra issues (see the step 4.2 README section) and returned by a mocked
+ * The tokens are built here with the claims Entra issues (see the README section "What Entra's tokens contain") and returned by a mocked
  * {@link IssuerJwtDecoders}, so each request goes through the real issuer selection, converter (principal claim,
  * prefix, name mapping), the URL
  * rules, the role hierarchy and the ownership check. What the mock skips is signature, issuer and audience
