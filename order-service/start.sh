@@ -16,6 +16,19 @@ fi
 
 # Users sign in at the authorization server (auth-server, http://localhost:9000 by default;
 # override with AUTH_ISSUER_URI). Start it before calling the API with a token.
+#
+# One profile per token issuer: auth-server (the default), entra, or both: SPRING_PROFILES_ACTIVE=auth-server,entra.
+# For entra, the tenant-specific values (ENTRA_ISSUER_URI, ENTRA_API_CLIENT_ID) come from the file Terraform writes
+# in infra/entra (git-ignored).
+if [[ ",${SPRING_PROFILES_ACTIVE:-}," == *,entra,* ]]; then
+  ENTRA_ENV="../infra/entra/generated/entra.env"
+  if [[ ! -f "$ENTRA_ENV" ]]; then
+    echo "Profile entra needs $ENTRA_ENV: run 'terraform apply' in infra/entra first (see infra/entra/README.md)."
+    exit 1
+  fi
+  set -a; source "$ENTRA_ENV"; set +a
+  echo "Profile entra: trusting tokens from ${ENTRA_ISSUER_URI}"
+fi
 
 # Stop a previous run of this app still holding the port (only if it is a Java process).
 PORT="${SERVER_PORT:-8080}"
@@ -35,6 +48,7 @@ for PID in $PIDS; do
 done
 
 if [[ "${1:-}" != "--skip-tests" ]]; then
-  ./mvnw test        # stops here if any test fails (set -e)
+  # Tests choose their own profiles: don't pass this run's SPRING_PROFILES_ACTIVE (e.g. entra) to them
+  env -u SPRING_PROFILES_ACTIVE ./mvnw test   # stops here if any test fails (set -e)
 fi
 ./mvnw spring-boot:run

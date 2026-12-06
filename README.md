@@ -9,7 +9,14 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 > **Phase 3 complete (`v0.3.0-phase3`):** an own authorization server ([`auth-server`](auth-server/)) issues JWTs;
 > order-service is an OAuth2 resource server that checks the app's **scope** and the user's **role** per endpoint,
 > keeps its **ownership** rule, accepts only tokens meant for it (**audience**), and lets backend jobs in with
-> **application roles**. Both services log every request and security event. Next: phase 4, Microsoft Entra ID.
+> **application roles**. Both services log every request and security event.
+
+> **Phase 4 complete (`v0.4.0-phase4`):** Microsoft Entra ID. The Entra setup (API, scopes, app roles, clients,
+> consent, test users) is created with Terraform in [`infra/entra`](infra/entra/). With the profile `entra`,
+> order-service accepts Entra user and application tokens: Entra's role and scope names are mapped to ours, the user is
+> `entra:<oid>`, an application permission also counts as the app's scope, and the access rules are unchanged. One
+> Spring profile per token issuer: with `auth-server,entra`, one order-service trusts both at once. Next: the business
+> rules side track.
 
 ## Services
 
@@ -61,7 +68,9 @@ Postman: import the files in [`order-service/postman/`](order-service/postman/) 
 spring-security-order-platform/
 ├── README.md          this file: platform overview, phases, tags, roadmap
 ├── order-service/     orders API (Maven project, Postman collection, start.sh)
-└── auth-server/       authorization server (Maven project)
+├── auth-server/       authorization server (Maven project)
+└── infra/
+    └── entra/         Terraform: the Microsoft Entra ID setup for phase 4 (app registrations, roles, test users)
 ```
 
 ## How to follow along
@@ -101,6 +110,12 @@ and the auth-server in `auth-server/`.
 | `phase3-step9` | Audience: access tokens name the API they're for (`aud: ["order-service"]`, from the scopes) and the app that asked (`client_id`); order-service rejects tokens meant for other APIs | Decode a new token; or start order-service with `AUTH_AUDIENCE=payments-service` → 401 | [step 3.9](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step8...phase3-step9) |
 | `phase3-step10` | Logging: access logs in both services (order-service: caller, client, rights, status, 401 reason; auth-server: each step of the sign-in and token flow, secrets never logged); auth-server security events (sign-ins, failures, issued tokens); `debug` profile in both with the framework loggers to raise | Run a few Postman requests and watch both consoles; `SPRING_PROFILES_ACTIVE=debug` for detail | [step 3.10](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step9...phase3-step10) |
 | `v0.3.0-phase3` | Phase 3 complete: final READMEs and cleanup. **The version to check out to try phase 3** | Everything above, in one version | [wrap-up](https://github.com/debajdutta/spring-security-order-platform/compare/phase3-step10...v0.3.0-phase3) |
+| `phase4-step1` | Entra ID as code: Terraform in `infra/entra` creates the API (scopes `Orders.Read`/`Orders.Write`, app roles, v2 tokens), the Postman and batch clients with consent, and test users; writes git-ignored local config | `terraform apply`, then check the Entra admin center ([infra/entra/README.md](infra/entra/README.md)) | [step 4.1](https://github.com/debajdutta/spring-security-order-platform/compare/v0.3.0-phase3...phase4-step1) |
+| `phase4-step2` | First Entra tokens: Postman collection for Entra (user via Authorization Code + PKCE, batch job via Client Credentials); token comparison auth-server vs Entra; an Entra token still gets 401 from order-service (with the reason in the access log) | Get a token as `ssop.paige`, decode it, call order-service | [step 4.2](https://github.com/debajdutta/spring-security-order-platform/compare/phase4-step1...phase4-step2) |
+| `phase4-step3` | order-service profile `entra`: trusts Entra's issuer and audience; maps Entra's names to ours (`Orders.Reader` → `READER`, `scp` `Orders.Read` → `orders.read`, allow-list); the user is `oid`; access rules unchanged. Application tokens (no `scp`) still get 403 | `SPRING_PROFILES_ACTIVE=entra ./start.sh --skip-tests`, then the Entra Postman collection folder by folder | [step 4.3](https://github.com/debajdutta/spring-security-order-platform/compare/phase4-step2...phase4-step3) |
+| `phase4-step4` | Application tokens through Entra: the API requests the optional claim `idtyp` (Terraform); for a token with `idtyp=app` the application permission `Orders.Reader` also grants `orders.read`, so order-batch can read but not write, as with the auth-server; no marker → 403 | `terraform apply` in `infra/entra`, then the Entra collection's order-batch folder with a new token | [step 4.4](https://github.com/debajdutta/spring-security-order-platform/compare/phase4-step3...phase4-step4) |
+| `phase4-step5` | Two trusted token issuers at once: one Spring profile per issuer (`auth-server`, the default, and `entra`); the issuer is chosen from the token's `iss` among the configured ones (unknown → 401 `Invalid issuer`, never contacted); each issuer has its own keys, audience and claim mapping (`app.security.issuers.<name>.*`); IDs namespaced per issuer (`entra:<oid>`); access log shows `issuer=` | `SPRING_PROFILES_ACTIVE=auth-server,entra ./start.sh --skip-tests`, then both Postman collections against one service | [step 4.5](https://github.com/debajdutta/spring-security-order-platform/compare/phase4-step4...phase4-step5) |
+| `v0.4.0-phase4` | Phase 4 complete: final READMEs and cleanup. **The version to check out to try phase 4** | Everything above, in one version | [wrap-up](https://github.com/debajdutta/spring-security-order-platform/compare/phase4-step5...v0.4.0-phase4) |
 
 Notes for older tags:
 - **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
@@ -117,7 +132,13 @@ Notes for older tags:
   - Roles in the token; every order endpoint needs the app's scope **and** the user's role; ownership rule unchanged
   - Audience-restricted tokens (`aud` = the API) and `client_id`
   - Access logs and security events in both services, safe against log injection
-- [ ] **Phase 4: Microsoft Entra ID:** the resource server trusts Entra instead (or as well); users, roles and consent are managed in Entra
+- [x] **Phase 4: Microsoft Entra ID:** the resource server trusts Entra as well; users, roles and consent are managed in Entra
+  - [x] Step 4.1: Entra setup as code (Terraform, `infra/entra`)
+  - [x] Step 4.2: first Entra tokens in Postman; comparison with the auth-server's tokens
+  - [x] Step 4.3: order-service `entra` profile: claims mapping, `oid` as the user, all four users through Entra
+  - [x] Step 4.4: service-to-service with an application permission (application tokens have no `scp`; `idtyp=app`)
+  - [x] Step 4.5: two trusted token issuers at once (allow-list, per-issuer settings, IDs namespaced per issuer)
+  - [x] Wrap-up: final READMEs, merged to `main` as `v0.4.0-phase4`
 - [ ] *Side track (planned): business rules and data-level access rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer and list filtering by region/team; after phase 3
 - [ ] auth-server persistence: users, clients and authorizations in a database; a persistent signing key
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)

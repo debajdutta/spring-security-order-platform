@@ -1,5 +1,6 @@
 package io.github.debajdutta.orderservice.security;
 
+import com.nimbusds.jwt.SignedJWT;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,14 +15,30 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.text.ParseException;
 import java.util.List;
+import java.util.Map;
 
 /**
- * One INFO line per API request: who called (token subject and client app), with which rights, and the result.
+ * One INFO line per API request: who called (the user and the client app), with which rights, and the result.
  * <pre>
- * GET /api/v1/orders -> 200 (12 ms) sub=paige client=postman roles=[READER] scopes=[openid, orders.read]
- * GET /api/v1/orders -> 401 (2 ms) sub=- reason="An error occurred while attempting to decode the Jwt: ..."
+ * GET /api/v1/orders -> 200 (12 ms) issuer=auth-server user=paige client=postman roles=[READER] scopes=[openid, orders.read]
+ * GET /api/v1/orders -> 200 (15 ms) issuer=entra user=entra:a48466a0-... client=35da0bab-... roles=[READER] scopes=[orders.read, orders.write]
+ * GET /api/v1/orders -> 401 (2 ms) user=- reason="An error occurred while attempting to decode the Jwt: ..." token(unverified): iss=https://login.microsoftonline.com/.../v2.0 kid=xH9DJH3...
  * </pre>
+ * {@code issuer} is the trusted issuer's configured name ({@link TrustedIssuersProperties}): with several issuers it
+ * shows at a glance which one each call came from. {@code user} is the principal: the token's {@code sub} (our
+ * auth-server) or {@code entra:} + {@code oid} (Microsoft Entra ID). {@code roles} and {@code scopes} are the <b>effective</b> ones, after the
+ * provider's names were translated: exactly what the access rules checked (Entra's {@code Orders.Reader} shows
+ * as {@code READER}). Roles and scopes the token carried but we don't use are not listed (DEBUG log of
+ * {@link TokenAuthorities}).
+ * <p>
+ * <b>For a rejected token (401)</b> the line also says where the token claims to come from: its {@code iss} and the
+ * {@code kid} (key ID) of the key it says it was signed with. The reason alone ("no matching key(s) found") looks the
+ * same for a token from the wrong issuer, from another tenant, or signed with a key the issuer has since replaced;
+ * these two values tell them apart without pasting the token into a decoder. They are read <b>without verifying</b>
+ * the token (it was just rejected), so they are labelled {@code unverified}, used for nothing but this log line,
+ * and could be forged by whoever sent the token. Only these two values are read; never the token or other claims.
  * Why: Spring Security's own DEBUG log shows what was decided but is noisy and doesn't name the caller clearly;
  * this line answers "who did what, and was it allowed?" at a glance, for debugging and as an audit trail.
  * <p>
@@ -45,6 +62,18 @@ public class AccessLogFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(LOGGER);
 
+    /** Trusted issuer URI to its configured name. */
+    private final Map<String, String> issuerNames;
+
+    /** Without issuer names: the issuer is shown by its {@code iss}. */
+    public AccessLogFilter() {
+        this(Map.of());
+    }
+
+    public AccessLogFilter(Map<String, String> issuerNames) {
+        this.issuerNames = Map.copyOf(issuerNames);
+    }
+
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         return request.getRequestURI().startsWith("/actuator/health");
@@ -63,23 +92,50 @@ public class AccessLogFilter extends OncePerRequestFilter {
         }
     }
 
-    private static String caller(HttpServletRequest request) {
+    private String caller(HttpServletRequest request) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || auth instanceof AnonymousAuthenticationToken || !auth.isAuthenticated()) {
             Object reason = request.getAttribute(AUTH_ERROR_ATTRIBUTE);
-            return reason == null ? "sub=-" : "sub=- reason=\"" + LogSafe.value(reason) + "\"";
+            if (reason == null) {
+                return "user=-";
+            }
+            return "user=- reason=\"" + LogSafe.value(reason) + "\"" + unverifiedOrigin(request);
         }
-        List<String> scopes = auth.getAuthorities().stream().map(GrantedAuthority::getAuthority)
-                .filter(a -> a.startsWith("SCOPE_")).map(a -> a.substring("SCOPE_".length())).toList();
+        List<String> scopes = withPrefix(auth, "SCOPE_");
         if (auth instanceof JwtAuthenticationToken token) {
             String client = token.getToken().getClaimAsString("client_id");
             if (client == null) {
                 client = token.getToken().getClaimAsString("azp");
             }
-            List<String> roles = token.getToken().getClaimAsStringList(TokenAuthorities.ROLES_CLAIM);
-            return "sub=" + LogSafe.value(token.getName()) + " client=" + LogSafe.value(client)
-                    + " roles=" + LogSafe.value(roles == null ? List.of() : roles) + " scopes=" + LogSafe.value(scopes);
+            String iss = token.getToken().getClaimAsString("iss");
+            String issuer = iss == null ? null : issuerNames.getOrDefault(iss, iss);
+            return "issuer=" + LogSafe.value(issuer) + " user=" + LogSafe.value(token.getName()) + " client=" + LogSafe.value(client)
+                    + " roles=" + LogSafe.value(withPrefix(auth, "ROLE_")) + " scopes=" + LogSafe.value(scopes);
         }
-        return "sub=" + LogSafe.value(auth.getName()) + " scopes=" + LogSafe.value(scopes);   // e.g. a test user
+        return "user=" + LogSafe.value(auth.getName()) + " scopes=" + LogSafe.value(scopes);   // e.g. a test user
+    }
+
+    /**
+     * " token(unverified): iss=... kid=..." for a rejected bearer token; "" when there is no bearer token.
+     * The token is only parsed (Base64URL + JSON), its signature is not checked: it was just rejected.
+     */
+    private static String unverifiedOrigin(HttpServletRequest request) {
+        String header = request.getHeader("Authorization");
+        if (header == null || !header.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            return "";
+        }
+        try {
+            SignedJWT token = SignedJWT.parse(header.substring(7).trim());
+            return " token(unverified): iss=" + LogSafe.value(token.getJWTClaimsSet().getIssuer())
+                    + " kid=" + LogSafe.value(token.getHeader().getKeyID());
+        } catch (ParseException | RuntimeException e) {
+            return " token(unverified): not a readable JWT";
+        }
+    }
+
+    /** The authorities with this prefix, prefix removed: ROLE_READER -> READER. */
+    private static List<String> withPrefix(Authentication auth, String prefix) {
+        return auth.getAuthorities().stream().map(GrantedAuthority::getAuthority)
+                .filter(a -> a.startsWith(prefix)).map(a -> a.substring(prefix.length())).toList();
     }
 }

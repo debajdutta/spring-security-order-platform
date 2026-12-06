@@ -57,7 +57,7 @@ public class Order {
     @Version
     private Long version;
 
-    /** Who created / last changed the order: the authenticated username (see CurrentActorProvider), "seed" for sample data. */
+    /** Who created / last changed the order: the caller (token "sub", or Entra "oid"; see CurrentActorProvider), "seed" for sample data. */
     @Column(name = "created_by", length = 100, updatable = false)
     private String createdBy;
 
