@@ -21,6 +21,7 @@ public record OrderSearchResponse(
             int quantity,
             BigDecimal total,     // quantity * unitPrice
             String state,         // open | in_transit | delivered | cancelled
+            String region,        // EU | US | APAC
             LocalDate placedOn,   // date part of createdAt, UTC
             String href) {        // link to the full order: /api/v1/orders/{id}
     }

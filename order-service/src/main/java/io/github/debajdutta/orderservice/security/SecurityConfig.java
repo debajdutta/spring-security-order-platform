@@ -80,6 +80,7 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  *   POST           /api/{v}/orders       scope orders.write + role WRITER   (create)
  *   PUT, PATCH     /api/{v}/orders/**    scope orders.write + role WRITER   (replace, change status; only own orders, see below)
  *   DELETE         /api/{v}/orders/**    scope orders.write + role ADMIN
+ *   GET            /api/{v}/me           any valid token (who am I, which regions may I see)
  *   anything else                        denied: a new endpoint must get a rule before it can be called
  *
  * Examples: penn (WRITER) through an app granted only orders.read can read but not create (403: the app
@@ -120,6 +121,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/api/*/orders/**").access(write)
                         .requestMatchers(HttpMethod.PATCH, "/api/*/orders/**").access(write)
                         .requestMatchers(HttpMethod.DELETE, "/api/*/orders/**").access(delete)
+                        // Who am I: any valid token, about yourself only
+                        .requestMatchers(HttpMethod.GET, "/api/*/me").authenticated()
                         .anyRequest().denyAll())
                 // Bearer tokens: verify the JWT, build authorities from its roles and scopes;
                 // our 401 handler for missing, invalid or expired tokens...
@@ -189,6 +192,17 @@ public class SecurityConfig {
             }
             return new JwtAuthenticationToken(jwt, authorities.convert(jwt), issuer.idPrefix() + id);
         };
+    }
+
+    /**
+     * Requests the request firewall rejects (e.g. {@code //} in the path): one WARN line in the access log and a
+     * 400 Problem Details body, instead of no trace at all. Spring Security picks up a
+     * {@link org.springframework.security.web.firewall.RequestRejectedHandler RequestRejectedHandler} bean
+     * automatically.
+     */
+    @Bean
+    org.springframework.security.web.firewall.RequestRejectedHandler requestRejectedHandler() {
+        return ProblemDetailsSecurityHandlers.rejected();
     }
 
     /**

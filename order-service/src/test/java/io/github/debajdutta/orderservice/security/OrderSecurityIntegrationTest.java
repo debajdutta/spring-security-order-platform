@@ -1,6 +1,7 @@
 package io.github.debajdutta.orderservice.security;
 
 import io.github.debajdutta.orderservice.order.domain.Order;
+import io.github.debajdutta.orderservice.order.domain.Region;
 import io.github.debajdutta.orderservice.order.repository.OrderRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,6 +53,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class OrderSecurityIntegrationTest {
 
     private static final String NEW_ORDER = """
+            {"customerName":"Sec Test","product":"Keyboard","quantity":1,"unitPrice":10.00,"region":"EU"}
+            """;
+    /** PUT body: like the create body, without region (a region can't be changed). */
+    private static final String REPLACE_ORDER = """
             {"customerName":"Sec Test","product":"Keyboard","quantity":1,"unitPrice":10.00}
             """;
     private static final String CONFIRM = "{\"status\":\"CONFIRMED\"}";
@@ -68,8 +73,8 @@ class OrderSecurityIntegrationTest {
     @BeforeEach
     void setUp() {
         orders.deleteAll();
-        pennsOrder = orders.save(Order.create("C1", "Mouse", 1, new BigDecimal("5.00"), "penn")).getId();
-        adasOrder = orders.save(Order.create("C2", "Lamp", 1, new BigDecimal("20.00"), "ada")).getId();
+        pennsOrder = orders.save(Order.create("C1", "Mouse", 1, new BigDecimal("5.00"), Region.EU, "penn")).getId();
+        adasOrder = orders.save(Order.create("C2", "Lamp", 1, new BigDecimal("20.00"), Region.EU, "ada")).getId();
     }
 
     /** Scopes granted to a full client app (like Postman with read and write). */
@@ -247,7 +252,7 @@ class OrderSecurityIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.title").value("Forbidden"));
         mvc.perform(put("/api/v1/orders/" + adasOrder).with(penn())
-                        .contentType(MediaType.APPLICATION_JSON).content(NEW_ORDER))
+                        .contentType(MediaType.APPLICATION_JSON).content(REPLACE_ORDER))
                 .andExpect(status().isForbidden());
     }
 

@@ -7,7 +7,7 @@
   "item": [
     {
       "name": "Security",
-      "description": "Each user's allowed and forbidden calls, with real tokens from the auth-server. Subfolders top to bottom; each has its own OAuth 2.0 token (sign in as that user). Switching user: http://localhost:9000/logout first.",
+      "description": "Each user's allowed and forbidden calls, with real tokens from the auth-server. Subfolders top to bottom; each has its own OAuth 2.0 token (sign in as that user). Switching user: http://localhost:9000/logout first. Order matters: 'ada - setup' saves adaOrderId and 'penn' saves pennOrderId; the last folder 'ada' deletes both. After a re-import run 'ada - setup' first (else 400); after 'ada', run 'ada - setup' again before 'penn' (else 404).",
       "item": [
         {
           "name": "401 - no token",
@@ -151,6 +151,36 @@
           },
           "item": [
             {
+              "name": "Who am I (GET /me)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "me"
+                  ]
+                },
+                "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+              }
+            },
+            {
               "name": "paige (READER) can list",
               "request": {
                 "method": "GET",
@@ -202,7 +232,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"US\"\n}"
                 }
               },
               "event": [
@@ -316,6 +346,36 @@
             ]
           },
           "item": [
+            {
+              "name": "Who am I (GET /me)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "me"
+                  ]
+                },
+                "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+              }
+            },
             {
               "name": "noah (no role) -> 403",
               "request": {
@@ -439,7 +499,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"EU\"\n}"
                 }
               },
               "event": [
@@ -527,6 +587,36 @@
           },
           "item": [
             {
+              "name": "Who am I (GET /me)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "me"
+                  ]
+                },
+                "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+              }
+            },
+            {
               "name": "penn (WRITER) creates an order (pennOrderId)",
               "request": {
                 "method": "POST",
@@ -549,7 +639,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"EU\"\n}"
                 }
               },
               "event": [
@@ -748,6 +838,36 @@
           },
           "item": [
             {
+              "name": "Who am I (GET /me)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "me"
+                  ]
+                },
+                "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+              }
+            },
+            {
               "name": "penn via read-only app can list -> 200",
               "request": {
                 "method": "GET",
@@ -799,7 +919,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"EU\"\n}"
                 }
               },
               "event": [
@@ -866,6 +986,36 @@
           },
           "item": [
             {
+              "name": "Who am I (GET /me)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "me"
+                  ]
+                },
+                "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+              }
+            },
+            {
               "name": "order-batch can list -> 200 (scope orders.read + app role READER)",
               "request": {
                 "method": "GET",
@@ -917,7 +1067,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"EU\"\n}"
                 }
               },
               "event": [
@@ -1003,6 +1153,36 @@
             ]
           },
           "item": [
+            {
+              "name": "Who am I (GET /me)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "me"
+                  ]
+                },
+                "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+              }
+            },
             {
               "name": "ada (ADMIN) changes penn's order -> 200",
               "request": {
@@ -1249,7 +1429,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"27-inch Monitor\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99\n}"
+              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"27-inch Monitor\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99,\n  \"region\": \"EU\"\n}"
             }
           },
           "event": [
@@ -1560,7 +1740,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"\",\n  \"product\": \"X\",\n  \"quantity\": 0,\n  \"unitPrice\": -5\n}"
+              "raw": "{\n  \"customerName\": \"\",\n  \"product\": \"X\",\n  \"quantity\": 0,\n  \"unitPrice\": -5,\n  \"region\": \"EU\"\n}"
             }
           },
           "event": [
@@ -1599,7 +1779,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"27-inch Monitor\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99,\n  \"discount\": 10\n}"
+              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"27-inch Monitor\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99,\n  \"discount\": 10,\n  \"region\": \"EU\"\n}"
             }
           },
           "event": [
@@ -1669,7 +1849,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"27-inch Monitor\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99\n}"
+              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"27-inch Monitor\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99,\n  \"region\": \"EU\"\n}"
             }
           },
           "event": [

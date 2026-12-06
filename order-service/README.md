@@ -52,6 +52,11 @@ OAuth 2.0: in its **Authorization** tab click **Get New Access Token**, sign in 
 The **Security** folder has a subfolder per user (paige, noah, penn, ada), each with its own token; to switch user, sign out
 at <http://localhost:9000/logout> first. If the browser stops at "Your call is authenticated", allow pop-ups for `oauth.pstmn.io`.
 
+**Run the Security folder top to bottom.** Its folders pass order IDs on: *ada – setup* saves `adaOrderId`,
+*penn* saves `pennOrderId`, and the last folder, *ada*, deletes both (cleanup). Two traps:
+- After a re-import, run *ada – setup* first: otherwise `adaOrderId` is empty → **400**.
+- Re-running *penn* after *ada*: ada's order is already deleted → **404**. Run *ada – setup* again first.
+
 ## Security
 
 order-service is an OAuth2 **resource server**: it never sees passwords. Users sign in at the
@@ -360,6 +365,63 @@ customer tenant is its own issuer (`…/<tenant-id>/v2.0`), so the allow-list be
 tenants; a **federating broker** (Entra External ID, Keycloak, Auth0) that accepts sign-ins from many identity
 providers and issues its own tokens, so the API trusts one issuer again.
 
+## Data-level access (phase 5, in progress)
+
+**What this does.** Scopes and roles answer *"may you call this endpoint?"*. Phase 5 adds *"which records and which
+fields may you see?"*: the two most common API data leaks in the OWASP API Security Top 10 (API1 *Broken Object
+Level Authorization*, API3 *Broken Object Property Level Authorization*). Everything is enforced with Spring Security
+and works the same for both token issuers.
+
+**The rules (built step by step)**
+
+| Rule | Step |
+|---|---|
+| Every order has a **region** (`EU`, `US`, `APAC`), set at creation, never changed | 5.1 ✅ |
+| Which regions a caller may see is a **region grant** in order-service's database | 5.1 ✅ |
+| Admins manage grants through an admin API; a change counts on the caller's next request | 5.2 |
+| Lists and search show only the caller's regions (filtered in the query: paging and totals stay right) | 5.3 |
+| A single order outside your regions → **404** (its existence isn't revealed); creating outside → 403 | 5.4 |
+| The customer's name is masked for Readers | 5.5 |
+
+**Why grants live in the database, not the token.** The token says who you are and your coarse role (READER,
+WRITER, ADMIN; ADMIN short-circuits to all regions). Which regions you may see is a business entitlement that
+changes during a session and tends to grow (read in one region, edit in another, valid until a date). In a table it
+takes effect on the next request, with no new token, and the identity provider stays free of order rules. In a
+larger organisation these entitlements might come from a central entitlement service instead; `DataScopeProvider`
+is the seam where that would plug in.
+
+**Step 5.1: the data model** (nothing is enforced yet: every caller still sees every region)
+
+- **Orders:** `region` is required when creating (`"region": "EU"`; missing → 400 with `errors.region`), shown in
+  every response and in search results, and can't be changed (the PUT body has no region). Orders that existed
+  before the column get one once at startup, spread by id:
+  `Assigned a region to 105 existing orders without one`. (`ddl-auto=update` adds the column; with Flyway this would
+  be a proper migration.)
+- **Region grants**, table `region_grant (principal, region, created_at, created_by)`, one row per caller and region.
+  `principal` is our namespaced identity, exactly `Authentication.getName()`: `paige` (auth-server) or
+  `entra:<oid>` (Entra). The table holds grants, not users; the two "paiges" are two principals with their own
+  grants (no account linking).
+
+  | Caller | Grants | Why |
+  |---|---|---|
+  | ADMIN (ada) | none needed | the role grants all regions |
+  | `paige` (READER) | US | seeded |
+  | `penn` (WRITER) | EU | seeded |
+  | `order-batch` (Client Credentials) | EU, US, APAC | seeded: the reporting job reads everything |
+  | Entra users `entra:<oid>` | granted by an admin (step 5.2) | their IDs exist only in your tenant |
+  | anyone else with a role | none → sees nothing | fail closed |
+
+  Seeded at startup if missing (`app.data-access.seed-grants[paige]=US` in `application.properties`); grants added
+  later are kept: `Region grants: 5 grants for 3 principals (seeded 5 new)`.
+- **Who am I:** `GET /api/v1/me` (any valid token) shows what the API knows about you:
+  ```json
+  { "user": "paige", "issuer": "auth-server", "roles": ["READER"], "scopes": ["openid", "orders.read", ...],
+    "regions": ["US"], "unrestricted": false }
+  ```
+  ada: `"regions": ["EU", "US", "APAC"], "unrestricted": true`. An Entra user before any grant: `"regions": []`.
+  Postman: **Who am I** in every user folder of both collections. DEBUG shows each lookup:
+  `Data scope for paige: regions=[US]`.
+
 ## Logging
 
 **Access log (always on, INFO):** one line per API request, by `security/AccessLogFilter`:
@@ -380,6 +442,11 @@ GET  /api/v1/orders -> 401 (2 ms) user=- reason="An error occurred while attempt
   'entra': iss=..., audience=..., principal claim=..., id prefix=..., role mapping=..., scope mapping=..., app tokens: ...`.
   The first thing to check when every call gets 401 or 403.
 - **`issuer=`** in each access line names the trusted issuer the token came from (`auth-server`, `entra`).
+- **Requests rejected by the request firewall** (Spring Security's `StrictHttpFirewall`: `//` or `/../` in the path,
+  encoded slashes, semicolons, ...) never reach the security filter chain, so the access line above can't see them.
+  A `RequestRejectedHandler` logs them on the same logger and answers 400 as Problem Details:
+  `WARN ... PATCH /api/v1/orders//status -> 400 rejected by the request firewall: The request was rejected because
+  the URL was not normalized`. Typical of probing, sometimes of a client bug (an empty path variable).
 - Never logged: the token, request bodies, query strings. `/actuator/health` is skipped (probe noise).
 - Handled exceptions are not logged again (`spring.mvc.log-resolved-exception=false`): with DevTools, Spring would
   log every deliberate 403/404/409 as a WARN `Resolved [...]` line; the access log already shows the request and status.
@@ -424,11 +491,12 @@ Base path: `/api/v1`. Request and response bodies are JSON.
 | PATCH | `/orders/{id}/status` | Change status (`{"status":"CONFIRMED"}`) | 200 | 400, 404, 409 |
 | DELETE | `/orders/{id}` | Delete an order | 204 | 404 |
 | GET | `/orders/search?...` | Search with filters, sorting and paging (below) | 200 | 400 |
+| GET | `/me` | Who am I: identity, issuer, roles, scopes, regions I may see | 200 | 401 |
 
 Create request example:
 
 ```json
-{ "customerName": "Jane Doe", "product": "27-inch Monitor", "quantity": 2, "unitPrice": 249.99 }
+{ "customerName": "Jane Doe", "product": "27-inch Monitor", "quantity": 2, "unitPrice": 249.99, "region": "EU" }
 ```
 
 Ops endpoints (not versioned): `/actuator/health`, `/actuator/info`, `/actuator/metrics`, `/actuator/mappings`.

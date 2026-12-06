@@ -2,6 +2,7 @@ package io.github.debajdutta.orderservice.order.search;
 
 import io.github.debajdutta.orderservice.order.domain.Order;
 import io.github.debajdutta.orderservice.order.domain.OrderStatus;
+import io.github.debajdutta.orderservice.order.domain.Region;
 import io.github.debajdutta.orderservice.order.repository.OrderRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,7 +56,7 @@ class OrderSearchIntegrationTest {
     }
 
     private static Order order(String customer, String product, int qty, String price, OrderStatus status) {
-        Order o = Order.create(customer, product, qty, new BigDecimal(price), "test");
+        Order o = Order.create(customer, product, qty, new BigDecimal(price), Region.EU, "test");
         o.setStatus(status);
         return o;
     }

@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "0dba20c3-0e01-4ba9-b81e-2f97b16322e1",
     "name": "order-service (Microsoft Entra ID)",
-    "description": "Requests to order-service with access tokens from **Microsoft Entra ID**. Start order-service with the Entra profile: `SPRING_PROFILES_ACTIVE=entra ./start.sh --skip-tests`.\n\nSetup: run Terraform in infra/entra, then import infra/entra/generated/order-service-entra.postman_environment.json and select the environment **order-service entra**. No IDs or secrets are stored in this collection; they all come from that git-ignored environment.\n\nRun the folders top to bottom. Each user folder has its own token: Authorization tab of the folder -> Get New Access Token -> pick the account on the Microsoft page (names and passwords in infra/entra/generated/test-users.txt) -> Use Token. If the browser stops at 'Your call is authenticated', allow pop-ups for oauth.pstmn.io.\n\nEach request has a test that checks the expected status; the order-service console shows one access-log line per call (user = the caller's oid).",
+    "description": "Requests to order-service with access tokens from **Microsoft Entra ID**. Start order-service with the Entra profile: `SPRING_PROFILES_ACTIVE=entra ./start.sh --skip-tests`.\n\nSetup: run Terraform in infra/entra, then import infra/entra/generated/order-service-entra.postman_environment.json and select the environment **order-service entra**. No IDs or secrets are stored in this collection; they all come from that git-ignored environment.\n\nRun the folders top to bottom. Each user folder has its own token: Authorization tab of the folder -> Get New Access Token -> pick the account on the Microsoft page (names and passwords in infra/entra/generated/test-users.txt) -> Use Token. If the browser stops at 'Your call is authenticated', allow pop-ups for oauth.pstmn.io.\n\nEach request has a test that checks the expected status; the order-service console shows one access-log line per call (user = the caller's oid).\n\nOrder matters: 'ada - setup' saves entraAdaOrderId and 'penn' saves entraPennOrderId; the folder 'ada' deletes both. After a re-import run 'ada - setup' first (else 400); after 'ada', run 'ada - setup' again before 'penn' (else 404).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -153,6 +153,36 @@
       },
       "item": [
         {
+          "name": "Who am I (GET /me)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            },
+            "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+          }
+        },
+        {
           "name": "paige can list -> 200",
           "event": [
             {
@@ -223,7 +253,7 @@
             "description": "Her token's scp includes Orders.Write (Postman may write), but her role is Reader: scope AND role -> 403.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99\n}"
+              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99,\n  \"region\": \"US\"\n}"
             }
           }
         }
@@ -310,6 +340,36 @@
         ]
       },
       "item": [
+        {
+          "name": "Who am I (GET /me)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            },
+            "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+          }
+        },
         {
           "name": "noah (no role) -> 403",
           "event": [
@@ -465,7 +525,7 @@
             "description": "createdBy = ada's oid. Used below to show penn can't change it.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99\n}"
+              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99,\n  \"region\": \"EU\"\n}"
             }
           }
         }
@@ -553,6 +613,36 @@
       },
       "item": [
         {
+          "name": "Who am I (GET /me)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            },
+            "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+          }
+        },
+        {
           "name": "penn creates an order (entraPennOrderId)",
           "event": [
             {
@@ -588,7 +678,7 @@
             "description": "createdBy = penn's oid (not 'penn'): the identity is the token's oid.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99\n}"
+              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99,\n  \"region\": \"EU\"\n}"
             }
           }
         },
@@ -789,6 +879,36 @@
       },
       "item": [
         {
+          "name": "Who am I (GET /me)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            },
+            "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+          }
+        },
+        {
           "name": "ada changes penn's order -> 200",
           "event": [
             {
@@ -943,6 +1063,36 @@
       },
       "item": [
         {
+          "name": "Who am I (GET /me)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            },
+            "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+          }
+        },
+        {
           "name": "order-batch can list -> 200",
           "event": [
             {
@@ -1012,7 +1162,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99\n}"
+              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99,\n  \"region\": \"EU\"\n}"
             },
             "description": "The application permission is read-only: no orders.write scope, no WRITER role."
           }

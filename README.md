@@ -15,8 +15,11 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 > consent, test users) is created with Terraform in [`infra/entra`](infra/entra/). With the profile `entra`,
 > order-service accepts Entra user and application tokens: Entra's role and scope names are mapped to ours, the user is
 > `entra:<oid>`, an application permission also counts as the app's scope, and the access rules are unchanged. One
-> Spring profile per token issuer: with `auth-server,entra`, one order-service trusts both at once. Next: the business
-> rules side track.
+> Spring profile per token issuer: with `auth-server,entra`, one order-service trusts both at once.
+
+> **Phase 5 in progress (this branch):** data-level access. Which orders and fields a caller may see, beyond scopes
+> and roles: orders have a region, callers have region grants in order-service's database (see the order-service
+> README, *Data-level access*).
 
 ## Services
 
@@ -116,6 +119,7 @@ and the auth-server in `auth-server/`.
 | `phase4-step4` | Application tokens through Entra: the API requests the optional claim `idtyp` (Terraform); for a token with `idtyp=app` the application permission `Orders.Reader` also grants `orders.read`, so order-batch can read but not write, as with the auth-server; no marker → 403 | `terraform apply` in `infra/entra`, then the Entra collection's order-batch folder with a new token | [step 4.4](https://github.com/debajdutta/spring-security-order-platform/compare/phase4-step3...phase4-step4) |
 | `phase4-step5` | Two trusted token issuers at once: one Spring profile per issuer (`auth-server`, the default, and `entra`); the issuer is chosen from the token's `iss` among the configured ones (unknown → 401 `Invalid issuer`, never contacted); each issuer has its own keys, audience and claim mapping (`app.security.issuers.<name>.*`); IDs namespaced per issuer (`entra:<oid>`); access log shows `issuer=` | `SPRING_PROFILES_ACTIVE=auth-server,entra ./start.sh --skip-tests`, then both Postman collections against one service | [step 4.5](https://github.com/debajdutta/spring-security-order-platform/compare/phase4-step4...phase4-step5) |
 | `v0.4.0-phase4` | Phase 4 complete: final READMEs and cleanup. **The version to check out to try phase 4** | Everything above, in one version | [wrap-up](https://github.com/debajdutta/spring-security-order-platform/compare/phase4-step5...v0.4.0-phase4) |
+| `phase5-step1` | Data model for data-level access: every order has a `region` (required on create, immutable); region grants per caller in order-service's table `region_grant` (seeded for paige, penn, order-batch); `GET /api/v1/me` shows identity, roles and regions. Nothing enforced yet | `GET /api/v1/me` as paige → `regions: ["US"]`; create without `region` → 400 | [step 5.1](https://github.com/debajdutta/spring-security-order-platform/compare/v0.4.0-phase4...phase5-step1) |
 
 Notes for older tags:
 - **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
@@ -139,7 +143,10 @@ Notes for older tags:
   - [x] Step 4.4: service-to-service with an application permission (application tokens have no `scp`; `idtyp=app`)
   - [x] Step 4.5: two trusted token issuers at once (allow-list, per-issuer settings, IDs namespaced per issuer)
   - [x] Wrap-up: final READMEs, merged to `main` as `v0.4.0-phase4`
-- [ ] *Side track (planned): business rules and data-level access rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer and list filtering by region/team; after phase 3
+- [ ] **Phase 5: Data-level access** *(in progress)*: which records and fields a caller may see (OWASP API1/API3), with Spring Security; region grants in order-service's database, roles from the token
+  - [x] Step 5.1: data model: order `region`, region grants, `GET /api/v1/me`
+  - [ ] Admin API for grants; list and search filtered in the query; out-of-scope single orders → 404; field masking; wrap-up
+- [ ] *Side track (planned): business rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer
 - [ ] auth-server persistence: users, clients and authorizations in a database; a persistent signing key
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)
 - [ ] OpenAPI documentation

@@ -49,10 +49,10 @@ public class OrderService {
 
     @Transactional
     public OrderResponse create(CreateOrderRequest req) {
-        Order order = Order.create(req.customerName(), req.product(), req.quantity(), req.unitPrice(),
+        Order order = Order.create(req.customerName(), req.product(), req.quantity(), req.unitPrice(), req.region(),
                 actorProvider.currentActor());
         Order saved = repository.save(order);
-        log.info("Created order id={} by={}", saved.getId(), saved.getCreatedBy());
+        log.info("Created order id={} region={} by={}", saved.getId(), saved.getRegion(), saved.getCreatedBy());
         return OrderResponse.from(saved);
     }
 

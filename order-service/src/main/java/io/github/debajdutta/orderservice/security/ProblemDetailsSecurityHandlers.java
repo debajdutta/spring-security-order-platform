@@ -6,11 +6,14 @@ import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.web.firewall.RequestRejectedHandler;
 
 import java.io.IOException;
 
 /**
- * 401 and 403 responses in the same RFC 9457 Problem Details JSON as every other API error
+ * 400 (rejected by the request firewall), 401 and 403 responses in the same RFC 9457 Problem Details JSON as every other API error
  * (GlobalExceptionHandler). Spring Security's defaults send an empty body.
  *
  * These run inside the security filter chain, before any controller, so
@@ -45,6 +48,28 @@ final class ProblemDetailsSecurityHandlers {
         return (request, response, ex) -> write(request, response, 403, "Forbidden",
                 "You are signed in, but this operation is not allowed: your role, or the access granted to this application, does not cover it.");
     }
+
+    /**
+     * 400 for a request Spring Security's firewall rejects ({@link RequestRejectedHandler}): a URL that isn't
+     * normalized ({@code //}, {@code /./}, {@code /../}), encoded slashes or percent signs, a semicolon, a disallowed
+     * method or header characters ({@link org.springframework.security.web.firewall.StrictHttpFirewall StrictHttpFirewall}).
+     * <p>
+     * The firewall runs before the security filter chain, so these requests never reach the {@link AccessLogFilter}.
+     * Without this handler they would leave no trace in our logs (Spring answers with a bare 500, or 400 with
+     * {@code HttpStatusRequestRejectedHandler}). They are worth a WARN line: they're typical of probing (path
+     * traversal, filter bypass attempts), and occasionally of a client bug, e.g. an empty path variable
+     * ({@code /api/v1/orders//status}). The line uses the access logger, so all request outcomes stay in one place.
+     */
+    static RequestRejectedHandler rejected() {
+        return (request, response, ex) -> {
+            ACCESS_LOG.warn("{} {} -> 400 rejected by the request firewall: {}", LogSafe.value(request.getMethod()),
+                    LogSafe.value(request.getRequestURI()), LogSafe.value(ex.getMessage()));
+            write(request, response, 400, "Bad Request",
+                    "The request URL or headers are not allowed (e.g. an empty path segment '//').");
+        };
+    }
+
+    private static final Logger ACCESS_LOG = LoggerFactory.getLogger(AccessLogFilter.LOGGER);
 
     private static void write(HttpServletRequest request, HttpServletResponse response,
                               int status, String title, String detail) throws IOException {

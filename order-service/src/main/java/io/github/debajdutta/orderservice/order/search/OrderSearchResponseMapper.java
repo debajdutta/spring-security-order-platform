@@ -37,6 +37,7 @@ class OrderSearchResponseMapper {
                 o.getQuantity(),
                 o.getTotalAmount(),
                 OrderState.of(o.getStatus()).apiValue(),
+                o.getRegion() == null ? null : o.getRegion().name(),
                 LocalDate.ofInstant(o.getCreatedAt(), ZoneOffset.UTC),
                 "/api/v1/orders/" + o.getId());
     }

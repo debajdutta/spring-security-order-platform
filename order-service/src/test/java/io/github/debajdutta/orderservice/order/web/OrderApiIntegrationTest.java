@@ -31,6 +31,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class OrderApiIntegrationTest {
 
     private static final String VALID_ORDER = """
+            {"customerName":"Test User","product":"Monitor","quantity":2,"unitPrice":199.99,"region":"EU"}
+            """;
+    /** PUT body: like the create body, without region (a region can't be changed). */
+    private static final String VALID_UPDATE = """
             {"customerName":"Test User","product":"Monitor","quantity":2,"unitPrice":199.99}
             """;
 
@@ -61,7 +65,30 @@ class OrderApiIntegrationTest {
                 .andExpect(header().string("Location", containsString("/api/v1/orders/")))
                 .andExpect(jsonPath("$.status").value("CREATED"))
                 .andExpect(jsonPath("$.totalAmount").value(399.98))
-                .andExpect(jsonPath("$.createdBy").value("test-admin"));
+                .andExpect(jsonPath("$.createdBy").value("test-admin"))
+                .andExpect(jsonPath("$.region").value("EU"));
+    }
+
+    @Test
+    void createWithoutRegionReturns400() throws Exception {
+        // The region decides who may see the order (phase 5): required, no default
+        mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"customerName":"A","product":"B","quantity":1,"unitPrice":1.00}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.region").exists());
+    }
+
+    @Test
+    void regionCannotBeChangedWithPut() throws Exception {
+        // The PUT body has no region: sending one is an unknown field -> 400
+        long id = createOrder();
+        mvc.perform(put("/api/v1/orders/" + id).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"customerName":"A","product":"B","quantity":1,"unitPrice":1.00,"region":"US"}
+                                """))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -120,7 +147,7 @@ class OrderApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CONFIRMED"));
         // Confirmed orders can no longer be edited with PUT
-        mvc.perform(put("/api/v1/orders/" + id).contentType(MediaType.APPLICATION_JSON).content(VALID_ORDER))
+        mvc.perform(put("/api/v1/orders/" + id).contentType(MediaType.APPLICATION_JSON).content(VALID_UPDATE))
                 .andExpect(status().isConflict());
     }
 
@@ -135,7 +162,7 @@ class OrderApiIntegrationTest {
     void unknownJsonFieldIsRejected() throws Exception {
         mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"customerName":"A","product":"B","quantity":1,"unitPrice":1.00,"bogus":true}
+                                {"customerName":"A","product":"B","quantity":1,"unitPrice":1.00,"region":"EU","bogus":true}
                                 """))
                 .andExpect(status().isBadRequest());
     }

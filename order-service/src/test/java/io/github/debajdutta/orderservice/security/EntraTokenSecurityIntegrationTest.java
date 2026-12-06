@@ -1,6 +1,7 @@
 package io.github.debajdutta.orderservice.security;
 
 import io.github.debajdutta.orderservice.order.domain.Order;
+import io.github.debajdutta.orderservice.order.domain.Region;
 import io.github.debajdutta.orderservice.order.repository.OrderRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -72,7 +73,7 @@ class EntraTokenSecurityIntegrationTest {
     private static final String NOAH = "00000000-0000-0000-0000-00000000000d";
 
     private static final String NEW_ORDER = """
-            {"customerName":"Entra Test","product":"Keyboard","quantity":1,"unitPrice":10.00}
+            {"customerName":"Entra Test","product":"Keyboard","quantity":1,"unitPrice":10.00,"region":"EU"}
             """;
     private static final String CONFIRM = "{\"status\":\"CONFIRMED\"}";
 
@@ -87,8 +88,8 @@ class EntraTokenSecurityIntegrationTest {
     void setUp() {
         orders.deleteAll();
         // Orders created with Entra tokens are recorded under "entra:" + the creator's oid
-        pennsOrder = orders.save(Order.create("C1", "Mouse", 1, new BigDecimal("5.00"), "entra:" + PENN)).getId();
-        adasOrder = orders.save(Order.create("C2", "Lamp", 1, new BigDecimal("20.00"), "entra:" + ADA)).getId();
+        pennsOrder = orders.save(Order.create("C1", "Mouse", 1, new BigDecimal("5.00"), Region.EU, "entra:" + PENN)).getId();
+        adasOrder = orders.save(Order.create("C2", "Lamp", 1, new BigDecimal("20.00"), Region.EU, "entra:" + ADA)).getId();
     }
 
     // ---------- Users (Authorization Code + PKCE through Postman): scp + roles ----------

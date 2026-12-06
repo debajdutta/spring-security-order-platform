@@ -2,6 +2,7 @@ package io.github.debajdutta.orderservice.config;
 
 import io.github.debajdutta.orderservice.order.domain.Order;
 import io.github.debajdutta.orderservice.order.domain.OrderStatus;
+import io.github.debajdutta.orderservice.order.domain.Region;
 import io.github.debajdutta.orderservice.order.repository.OrderRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,7 +23,8 @@ import java.util.Random;
 /**
  * Tops the orders table up to app.seed-order-count (default 100) on startup
  * (an {@link org.springframework.boot.ApplicationRunner ApplicationRunner}).
- * Existing rows are never touched; restarting does nothing once the target is reached.
+ * Existing rows are never touched; restarting does nothing once the target is reached. One exception: orders from
+ * before the region column existed get a region once (spread over EU, US, APAC by id), so every order has one.
  *
  * Data is varied on purpose so list/search/paging can be exercised:
  * 20 customers, 15 products, all five statuses, quantities 1-10,
@@ -77,6 +79,13 @@ public class SampleDataLoader implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        // Rows created before orders had a region (ddl-auto=update adds the column empty): fill it in once
+        int backfilled = jdbc.update("UPDATE orders SET region = CASE MOD(id, 3) WHEN 0 THEN 'EU' WHEN 1 THEN 'US'"
+                + " ELSE 'APAC' END WHERE region IS NULL");
+        if (backfilled > 0) {
+            log.info("Assigned a region to {} existing orders without one", backfilled);
+        }
+
         long existing = repository.count();
         if (existing >= targetCount) {
             log.info("Seed skipped: {} orders already present (target {})", existing, targetCount);
@@ -91,7 +100,8 @@ public class SampleDataLoader implements ApplicationRunner {
             int quantity = random.nextInt(10) < 7 ? 1 + random.nextInt(3) : 4 + random.nextInt(7); // mostly small
             Order order = Order.create(
                     CUSTOMERS.get(random.nextInt(CUSTOMERS.size())),
-                    product.name(), quantity, new BigDecimal(product.price()), "seed");
+                    product.name(), quantity, new BigDecimal(product.price()),
+                    Region.values()[random.nextInt(Region.values().length)], "seed");
             order.setStatus(STATUS_BAG[random.nextInt(STATUS_BAG.length)]); // seed data may skip transitions
             orders.add(order);
         }

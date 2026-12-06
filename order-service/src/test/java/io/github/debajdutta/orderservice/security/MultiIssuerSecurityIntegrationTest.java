@@ -1,6 +1,7 @@
 package io.github.debajdutta.orderservice.security;
 
 import io.github.debajdutta.orderservice.order.domain.Order;
+import io.github.debajdutta.orderservice.order.domain.Region;
 import io.github.debajdutta.orderservice.order.repository.OrderRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -69,7 +70,7 @@ class MultiIssuerSecurityIntegrationTest {
     private static final String PAIGE_OID = "00000000-0000-0000-0000-00000000000a";
 
     private static final String NEW_ORDER = """
-            {"customerName":"Multi Test","product":"Keyboard","quantity":1,"unitPrice":10.00}
+            {"customerName":"Multi Test","product":"Keyboard","quantity":1,"unitPrice":10.00,"region":"EU"}
             """;
     private static final String CONFIRM = "{\"status\":\"CONFIRMED\"}";
 
@@ -113,7 +114,7 @@ class MultiIssuerSecurityIntegrationTest {
     @Test
     void sameRawIdFromAnotherIssuerIsAnotherUser() throws Exception {
         // penn of the auth-server owns this order
-        long pennsOrder = orders.save(Order.create("C1", "Mouse", 1, new BigDecimal("5.00"), "penn")).getId();
+        long pennsOrder = orders.save(Order.create("C1", "Mouse", 1, new BigDecimal("5.00"), Region.EU, "penn")).getId();
 
         // An Entra user whose ID happens to be "penn" is a different person: "entra:penn", not "penn"
         RequestPostProcessor otherPenn = entraUser("other-penn", "penn", "Orders.Writer");

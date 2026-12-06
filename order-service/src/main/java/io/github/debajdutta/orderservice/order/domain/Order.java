@@ -53,6 +53,17 @@ public class Order {
     @Column(nullable = false, length = 20)
     private OrderStatus status;
 
+    /**
+     * Where the order belongs; set at creation and never changed (no setter: moving an order between regions is a
+     * business decision of its own). Data-level access is per region (phase 5).
+     * Nullable in the database only because ddl-auto=update can't add a NOT NULL column to a table with rows; rows
+     * from before the column existed are filled in once at startup (SampleDataLoader). The API always requires it.
+     */
+    @Setter(AccessLevel.NONE)
+    @Enumerated(EnumType.STRING)
+    @Column(length = 10)
+    private Region region;
+
     /** Optimistic locking: concurrent updates to the same order fail instead of silently overwriting. */
     @Version
     private Long version;
@@ -72,12 +83,14 @@ public class Order {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    public static Order create(String customerName, String product, int quantity, BigDecimal unitPrice, String actor) {
+    public static Order create(String customerName, String product, int quantity, BigDecimal unitPrice, Region region,
+                               String actor) {
         Order order = new Order();
         order.customerName = customerName;
         order.product = product;
         order.quantity = quantity;
         order.unitPrice = unitPrice;
+        order.region = region;
         order.status = OrderStatus.CREATED;
         order.createdBy = actor;
         order.updatedBy = actor;
@@ -90,6 +103,6 @@ public class Order {
 
     @Override
     public String toString() {
-        return "Order{id=" + id + ", status=" + status + "}";
+        return "Order{id=" + id + ", status=" + status + ", region=" + region + "}";
     }
 }
