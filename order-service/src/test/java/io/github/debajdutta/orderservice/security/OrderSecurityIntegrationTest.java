@@ -9,7 +9,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jwt.BadJwtException;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -18,6 +17,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * our auth-server issues, and goes through the real security filter chain, the real
  * {@link TokenAuthorities} converter, the URL rules (scope AND role), the role hierarchy and the method security.
  * Only signature checking is skipped ({@code jwt()} hands Spring an already-verified token);
- * the invalid-token test covers that path with a {@link JwtDecoder} that rejects the token.
+ * the invalid-token test covers that path with an {@link IssuerJwtDecoders} that rejects the token.
  *
  *   paige  READER   read and search
  *   penn   WRITER   + create, and change only the orders he created
@@ -59,8 +59,8 @@ class OrderSecurityIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired OrderRepository orders;
 
-    /** Replaces the decoder that would fetch the issuer's keys; only the invalid-token test uses it. */
-    @MockitoBean JwtDecoder jwtDecoder;
+    /** Replaces the decoders that would fetch the issuer's keys; only the invalid-token test uses it. */
+    @MockitoBean IssuerJwtDecoders decoders;
 
     private long pennsOrder;
     private long adasOrder;
@@ -113,9 +113,9 @@ class OrderSecurityIntegrationTest {
     @Test
     void invalidTokenGets401WithInvalidTokenError() throws Exception {
         // What the decoder reports for a bad signature, an expired token or a wrong issuer
-        when(jwtDecoder.decode(anyString())).thenThrow(new BadJwtException("Signed JWT rejected"));
+        when(decoders.decode(any(), anyString())).thenThrow(new BadJwtException("Signed JWT rejected"));
 
-        mvc.perform(get("/api/v1/orders").header("Authorization", "Bearer not-a-valid-token"))
+        mvc.perform(get("/api/v1/orders").header("Authorization", "Bearer " + TestTokens.jwt("http://localhost:9000", "t1")))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().string("WWW-Authenticate", containsString("invalid_token")))
                 .andExpect(jsonPath("$.title").value("Unauthorized"));

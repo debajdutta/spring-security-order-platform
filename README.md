@@ -14,8 +14,8 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 > **Phase 4 in progress (this branch):** Microsoft Entra ID. The Entra setup (API, scopes, app roles, clients, consent,
 > test users) is created with Terraform in [`infra/entra`](infra/entra/). With the profile `entra`, order-service
 > accepts Entra user and application tokens: Entra's role and scope names are mapped to ours, the user is the token's
-> `oid`, an application permission also counts as the app's scope, and the access rules are unchanged. Next: both
-> issuers at once.
+> `oid`, an application permission also counts as the app's scope, and the access rules are unchanged. With the
+> profiles `auth-server,entra`, one order-service trusts both token issuers at once (one profile per issuer).
 
 ## Services
 
@@ -113,6 +113,7 @@ and the auth-server in `auth-server/`.
 | `phase4-step2` | First Entra tokens: Postman collection for Entra (user via Authorization Code + PKCE, batch job via Client Credentials); token comparison auth-server vs Entra; an Entra token still gets 401 from order-service (with the reason in the access log) | Get a token as `ssop.paige`, decode it, call order-service | [step 4.2](https://github.com/debajdutta/spring-security-order-platform/compare/phase4-step1...phase4-step2) |
 | `phase4-step3` | order-service profile `entra`: trusts Entra's issuer and audience; maps Entra's names to ours (`Orders.Reader` → `READER`, `scp` `Orders.Read` → `orders.read`, allow-list); the user is `oid`; access rules unchanged. Application tokens (no `scp`) still get 403 | `SPRING_PROFILES_ACTIVE=entra ./start.sh --skip-tests`, then the Entra Postman collection folder by folder | [step 4.3](https://github.com/debajdutta/spring-security-order-platform/compare/phase4-step2...phase4-step3) |
 | `phase4-step4` | Application tokens through Entra: the API requests the optional claim `idtyp` (Terraform); for a token with `idtyp=app` the application permission `Orders.Reader` also grants `orders.read`, so order-batch can read but not write, as with the auth-server; no marker → 403 | `terraform apply` in `infra/entra`, then the Entra collection's order-batch folder with a new token | [step 4.4](https://github.com/debajdutta/spring-security-order-platform/compare/phase4-step3...phase4-step4) |
+| `phase4-step5` | Two trusted token issuers at once: one Spring profile per issuer (`auth-server`, the default, and `entra`); the issuer is chosen from the token's `iss` among the configured ones (unknown → 401 `Invalid issuer`, never contacted); each issuer has its own keys, audience and claim mapping (`app.security.issuers.<name>.*`); IDs namespaced per issuer (`entra:<oid>`); access log shows `issuer=` | `SPRING_PROFILES_ACTIVE=auth-server,entra ./start.sh --skip-tests`, then both Postman collections against one service | [step 4.5](https://github.com/debajdutta/spring-security-order-platform/compare/phase4-step4...phase4-step5) |
 
 Notes for older tags:
 - **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
@@ -134,7 +135,8 @@ Notes for older tags:
   - [x] Step 4.2: first Entra tokens in Postman; comparison with the auth-server's tokens
   - [x] Step 4.3: order-service `entra` profile: claims mapping, `oid` as the user, all four users through Entra
   - [x] Step 4.4: service-to-service with an application permission (application tokens have no `scp`; `idtyp=app`)
-  - [ ] Both issuers at once
+  - [x] Step 4.5: two trusted token issuers at once (allow-list, per-issuer settings, IDs namespaced per issuer)
+  - [ ] Wrap-up: Javadoc pass, merge to `main`, `v0.4.0-phase4`
 - [ ] *Side track (planned): business rules and data-level access rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer and list filtering by region/team; after phase 3
 - [ ] auth-server persistence: users, clients and authorizations in a database; a persistent signing key
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)

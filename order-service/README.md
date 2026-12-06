@@ -58,20 +58,22 @@ order-service is an OAuth2 **resource server**: it never sees passwords. Users s
 [auth-server](../auth-server/), which issues a signed JWT access token; every request carries it as
 `Authorization: Bearer <token>`. The API is **stateless** (no session, CSRF protection off).
 
-**How a token is checked** (Spring Security, configured by `spring.security.oauth2.resourceserver.jwt.issuer-uri`):
-1. On the first request, read the issuer's discovery document and download its public keys (JWKS).
+**How a token is checked** (Spring Security; the trusted issuers are configured under `app.security.*`, see
+[Trusting two token issuers](#trusting-two-token-issuers-phase-4-step-45)):
+1. Choose the issuer from the token's `iss`; only trusted issuers are used (default: our auth-server). On its first
+   token, read the issuer's discovery document and download its public keys (JWKS).
 2. Verify the token's signature with the key named by its `kid`, then the issuer (`iss`), the expiry (`exp`) and the
    **audience** (`aud` must contain `order-service`).
 3. Build the user: name = the token's `sub` (e.g. `penn`, recorded as `createdBy`), authorities from `security/TokenAuthorities`:
    `roles: ["WRITER"]` → `ROLE_WRITER`, `scope` → `SCOPE_orders.read`, ...
 4. Apply the access rules below.
 
-**Audience check.** `spring.security.oauth2.resourceserver.jwt.audiences=order-service` (env `AUTH_AUDIENCE`): a token
+**Audience check.** `app.security.issuers.auth-server.audience=order-service` (env `AUTH_AUDIENCE`): a token
 issued for another API, even by the same auth-server, gets **401** `invalid_token`. Why this matters when many services
 trust one issuer: see [Audience](../auth-server/README.md#audience-which-api-a-token-is-for).
 *Try it:* `AUTH_AUDIENCE=payments-service ./start.sh --skip-tests` → every token is rejected
-(`WWW-Authenticate: Bearer error="invalid_token", ...`). The automated tests build tokens with `jwt()`, which skips the
-decoder where this check lives, so this manual run is the proof.
+(`WWW-Authenticate: Bearer error="invalid_token", ...`). The automated tests replace the decoder where this check lives
+(`IssuerJwtDecoders`), so this manual run is the proof.
 
 **Demo users** (defined in the auth-server; password `password`):
 
@@ -128,18 +130,18 @@ read: Entra uses its own names, which are translated into ours at the edge, and 
 |---|---|---|
 | trusted issuer | `http://localhost:9000` | `https://login.microsoftonline.com/<tenant>/v2.0` (`ENTRA_ISSUER_URI`) |
 | required audience | `order-service` | the API's client ID (`ENTRA_API_CLIENT_ID`) |
-| the user (log, `createdBy`, "own orders") | `sub` (`penn`) | `oid` (penn's object ID) |
+| the user (log, `createdBy`, "own orders") | `sub` (`penn`) | `entra:` + `oid` (penn's object ID) |
 | roles | as in the token (`READER`) | `Orders.Reader` → `READER`, `Orders.Writer` → `WRITER`, `Orders.Admin` → `ADMIN` |
 | scopes | as in the token (`orders.read`) | `scp` `Orders.Read` → `orders.read`, `Orders.Write` → `orders.write` |
 | other roles/scopes in the token | used as they are | **ignored** (allow-list) |
 
 Why a mapping instead of renaming the roles in Entra: `Orders.Reader` is Entra's naming convention, and the next
 provider (Keycloak, Okta) has yet another. The mapping keeps the provider's model out of our rules (an
-"anti-corruption layer"); it lives in [`TokenClaimsProperties`](src/main/java/io/github/debajdutta/orderservice/security/TokenClaimsProperties.java)
+"anti-corruption layer"); it lives in [`TrustedIssuersProperties`](src/main/java/io/github/debajdutta/orderservice/security/TrustedIssuersProperties.java)
 and [`TokenAuthorities`](src/main/java/io/github/debajdutta/orderservice/security/TokenAuthorities.java). Why an
 allow-list: a role someone adds in Entra, even one called `ADMIN`, must not turn into our `ROLE_ADMIN` by accident.
 Why `oid`: Entra's `sub` is different for every application (pairwise), and `preferred_username` can be renamed;
-`oid` is the user's stable ID in the tenant.
+`oid` is the user's stable ID in the tenant. Why the `entra:` prefix: see [Trusting two token issuers](#trusting-two-token-issuers-phase-4-step-45).
 
 **Run it**
 
@@ -149,8 +151,8 @@ Why `oid`: Entra's `sub` is different for every application (pairwise), and `pre
    The auth-server is not needed. At startup you should see:
    ```
    Profile entra: trusting tokens from https://login.microsoftonline.com/<tenant>/v2.0
-   ... SecurityConfig : Access tokens: issuer=https://login.microsoftonline.com/<tenant>/v2.0, audience=<api-client-id>,
-       principal claim=oid, role mapping={Orders.Reader=READER, ...}, scope mapping={Orders.Read=orders.read, ...},
+   ... SecurityConfig : Trusted issuer 'entra': iss=https://login.microsoftonline.com/<tenant>/v2.0, audience=<api-client-id>,
+       principal claim=oid, id prefix=entra:, role mapping={Orders.Reader=READER, ...}, scope mapping={Orders.Read=orders.read, ...},
        app tokens: idtyp=app, role scopes={Orders.Reader=orders.read}
    ```
 3. Postman: import [`postman/order-service-entra.postman_collection.json`](postman/order-service-entra.postman_collection.json)
@@ -165,8 +167,8 @@ Why `oid`: Entra's `sub` is different for every application (pairwise), and `pre
 | as paige (Orders.Reader) | list | 200 | `READER` + `orders.read` |
 | | create | 403 | her `scp` has `Orders.Write` (the app may write), but her role is Reader |
 | as noah (no role) | list | 403 | no `roles` claim |
-| as ada - setup | create | 201 | `createdBy` = ada's `oid` |
-| as penn (Orders.Writer) | create | 201 | `createdBy` = penn's `oid` |
+| as ada - setup | create | 201 | `createdBy` = `entra:` + ada's `oid` |
+| as penn (Orders.Writer) | create | 201 | `createdBy` = `entra:` + penn's `oid` |
 | | change own order | 200 | ownership: he created it |
 | | change ada's order | 403 | not his |
 | | delete | 403 | needs ADMIN |
@@ -176,9 +178,9 @@ Why `oid`: Entra's `sub` is different for every application (pairwise), and `pre
 
 Access log, one line per call:
 ```
-GET  /api/v1/orders -> 200 (15 ms) user=<paige's oid> client=<postman client id> roles=[READER] scopes=[orders.read, orders.write]
-POST /api/v1/orders -> 403 (4 ms) user=<paige's oid> client=<postman client id> roles=[READER] scopes=[orders.read, orders.write]
-GET  /api/v1/orders -> 200 (12 ms) user=<batch service principal> client=<batch client id> roles=[READER] scopes=[orders.read]
+GET  /api/v1/orders -> 200 (15 ms) issuer=entra user=entra:<paige's oid> client=<postman client id> roles=[READER] scopes=[orders.read, orders.write]
+POST /api/v1/orders -> 403 (4 ms) issuer=entra user=entra:<paige's oid> client=<postman client id> roles=[READER] scopes=[orders.read, orders.write]
+GET  /api/v1/orders -> 200 (12 ms) issuer=entra user=entra:<batch service principal> client=<batch client id> roles=[READER] scopes=[orders.read]
 ```
 The roles and scopes are the mapped ones, exactly what the rules checked. To see what was dropped from a token:
 `LOGGING_LEVEL_IO_GITHUB_DEBAJDUTTA_ORDERSERVICE_SECURITY=DEBUG` (or the `debug` profile) →
@@ -195,7 +197,7 @@ build a machine token differently:
 | order-service | both present: rule passes as it is | must fill the gap |
 
 In Entra the **application permission is the app's only grant**, so it plays both parts. For an application token,
-`Orders.Reader` also grants `orders.read` (`app.security.token.app-token.*` in `application-entra.properties`); the
+`Orders.Reader` also grants `orders.read` (`app.security.issuers.entra.app-token.*` in `application-entra.properties`); the
 token then gives the same authorities as the auth-server's: `SCOPE_orders.read`, `ROLE_READER`. Microsoft's own
 guidance is the same: check `scp` for user tokens, `roles` for application tokens.
 
@@ -256,6 +258,108 @@ signature can't be verified. The signature is checked **first**: until it is val
 Note that paige's token carries `Orders.Write` in `scp` although she is only a Reader: `scp` limits the **app**,
 `roles` limits the **user**. order-service requires both (scope AND role), so she gets 403 on writes.
 
+## Trusting two token issuers (phase 4, step 4.5)
+
+**What this does.** One running order-service accepts access tokens from **our auth-server and Microsoft Entra ID at
+the same time**. Each issuer has its own users, keys, audience and claim names; each token is verified and read with
+the settings of the issuer that signed it. The access rules (scope AND role, role hierarchy, ownership) are the same
+for everyone.
+
+**What an issuer must provide** (any OAuth 2.0 authorization server, not only these two):
+
+| Requirement | Why | auth-server / Entra |
+|---|---|---|
+| Signed **JWT** access tokens | The API verifies them itself, without calling the issuer | ✅ / ✅ |
+| Published signing keys (JWKS), found via metadata at `<issuer>/.well-known/openid-configuration` (OIDC discovery) or `oauth-authorization-server` (RFC 8414) | The API downloads the keys on the issuer's first token | ✅ / ✅ |
+| A fixed `iss` | Selects the issuer, then checked under the signature | `http://localhost:9000` / `https://login.microsoftonline.com/<tenant>/v2.0` |
+| An `aud` naming this API | A token for another API can't be replayed here | `order-service` / the API's client ID |
+| A user ID claim, roles and scopes somewhere | Names may differ: translated per issuer | `sub`, `roles`, `scope` / `oid`, `roles`, `scp` |
+
+OpenID Connect itself is for signing people in (ID tokens, used by the *client*); the API only needs the access token.
+An issuer that hands out **opaque** tokens would need introspection (RFC 7662) instead of local verification: not
+built here.
+
+**How a request is handled**
+
+1. **Choose the issuer** from the token's `iss`, among the configured issuers (they are the allow-list). Not
+   configured → **401** `Invalid issuer`, and that issuer is **never contacted**: fetching keys from whatever URL a token
+   names would let a sender make the service call any address (SSRF). Reading `iss` before verification is safe: it
+   only selects whose keys check the token, and step 2 checks `iss` again under the signature.
+2. **Verify** with that issuer's keys and settings: signature, `iss`, `exp`, `aud`.
+3. **Read** with that issuer's settings: the caller's ID (`sub` → `penn`; `oid` → `entra:<oid>`), roles and scopes
+   translated into ours.
+4. **Authorize** with the same rules for all.
+
+Spring Security: `oauth2ResourceServer().authenticationManagerResolver(...)` with
+`JwtIssuerAuthenticationManagerResolver`, one manager per trusted issuer (`SecurityConfig`), decoders per issuer
+(`IssuerJwtDecoders`, keys fetched lazily: an issuer that is down only fails its own callers).
+
+**Configuration: one Spring profile per issuer** ([`TrustedIssuersProperties`](src/main/java/io/github/debajdutta/orderservice/security/TrustedIssuersProperties.java)).
+Each issuer profile adds that issuer's settings (`app.security.issuers.<name>.*`); the API trusts every configured
+issuer. Logging is a separate profile, `debug`, that combines with any of them.
+
+| Profiles | Trusts | Run |
+|---|---|---|
+| *(none)* → default `auth-server` | auth-server | `./start.sh` |
+| `auth-server` | auth-server | `SPRING_PROFILES_ACTIVE=auth-server ./start.sh` |
+| `entra` | Entra | `SPRING_PROFILES_ACTIVE=entra ./start.sh` |
+| `auth-server,entra` | both | `SPRING_PROFILES_ACTIVE=auth-server,entra ./start.sh` |
+| `auth-server,entra,debug` | both, with debug logging | `SPRING_PROFILES_ACTIVE=auth-server,entra,debug ./start.sh` |
+
+Files: [`application-auth-server.properties`](src/main/resources/application-auth-server.properties),
+[`application-entra.properties`](src/main/resources/application-entra.properties). The default
+(`spring.profiles.default=auth-server` in `application.properties`) applies only when **no** profile is given, so
+`debug` alone trusts nothing: use `auth-server,debug`. No issuer configured stops the app at startup with a message
+saying so. Adding an issuer (e.g. Okta, Cognito) is one more profile file.
+
+Good to know: Spring doesn't check profile names. A typo (`entar`) silently loads nothing, and that issuer isn't
+trusted. The startup lines show what is: one `Trusted issuer '<name>'` line per issuer. No spaces in the list
+either (`auth-server, entra` without quotes splits into a shell command).
+
+**Identity: an ID is only unique within its issuer.** Each issuer has its own users; nothing stops two issuers from
+using the same ID for different people. OpenID Connect Core (5.7) says it directly: only issuer + subject together
+identify a user. So Entra's IDs get a prefix (`app.security.issuers.entra.id-prefix=entra:`): an Entra user is
+`entra:8ae0…`, an auth-server user stays `penn` (unprefixed, so existing orders keep their owner). The prefix is what
+`createdBy` records and what the ownership rule compares: a user of one issuer can never own another issuer's
+user's orders, even with the same raw ID. *Not built:* **account linking** (one person known to both issuers,
+counted as one user): that needs an internal user table mapping both identities to one ID.
+
+**Run it**
+
+1. Start the auth-server, and make sure `infra/entra` is applied.
+2. `SPRING_PROFILES_ACTIVE=auth-server,entra ./start.sh --skip-tests`. At startup:
+   ```
+   Profile entra: trusting tokens from https://login.microsoftonline.com/<tenant>/v2.0
+   ... SecurityConfig : Trusted issuer 'auth-server': iss=http://localhost:9000, audience=order-service, principal claim=sub, id prefix=none, ...
+   ... SecurityConfig : Trusted issuer 'entra': iss=https://login.microsoftonline.com/<tenant>/v2.0, audience=<api-client-id>, principal claim=oid, id prefix=entra:, ...
+   ```
+3. Run **both** Postman collections against this one service: [`order-service`](postman/order-service.postman_collection.json)
+   (auth-server tokens) and [`order-service-entra`](postman/order-service-entra.postman_collection.json) (Entra tokens).
+   Every result is the same as with each issuer alone.
+
+**What you should see** in the access log:
+```
+GET /api/v1/orders -> 200 (14 ms) issuer=auth-server user=paige client=postman roles=[READER] scopes=[openid, orders.read, profile, orders.write]
+GET /api/v1/orders -> 200 (16 ms) issuer=entra user=entra:<paige's oid> client=<postman client id> roles=[READER] scopes=[orders.read, orders.write]
+GET /api/v1/orders -> 200 (11 ms) issuer=auth-server user=order-batch client=order-batch roles=[READER] scopes=[orders.read]
+GET /api/v1/orders -> 200 (12 ms) issuer=entra user=entra:<batch service principal> client=<batch client id> roles=[READER] scopes=[orders.read]
+```
+**Negative check:** a token from any other issuer →
+`GET /api/v1/orders -> 401 user=- reason="Invalid issuer" token(unverified): iss=<its issuer> kid=...`. With the
+profile `entra` only, auth-server tokens get exactly this.
+
+**Tests:** [`MultiIssuerSecurityIntegrationTest`](src/test/java/io/github/debajdutta/orderservice/security/MultiIssuerSecurityIntegrationTest.java)
+(profiles `auth-server,entra`): both issuers accepted; each read with its own names (Entra's role name means nothing from the
+auth-server, and the reverse); both issuers' application tokens; an Entra user whose raw ID is `penn` is not penn; an
+unknown issuer gets 401 and its keys are never requested; a token naming the auth-server is verified with the
+auth-server's keys only. [`TrustedIssuersPropertiesTest`](src/test/java/io/github/debajdutta/orderservice/security/TrustedIssuersPropertiesTest.java):
+the startup checks.
+
+*Further reading, not built:* introspection for opaque tokens (RFC 7662); a **multi-tenant** Entra app, where every
+customer tenant is its own issuer (`…/<tenant-id>/v2.0`), so the allow-list becomes a pattern plus a list of allowed
+tenants; a **federating broker** (Entra External ID, Keycloak, Auth0) that accepts sign-ins from many identity
+providers and issues its own tokens, so the API trusts one issuer again.
+
 ## Logging
 
 **Access log (always on, INFO):** one line per API request, by `security/AccessLogFilter`:
@@ -272,15 +376,17 @@ GET  /api/v1/orders -> 401 (2 ms) user=- reason="An error occurred while attempt
   replaced (our auth-server makes a new key at every restart); `iss` and `kid` tell them apart. Both are read
   without verifying the token (it was just rejected), hence the `unverified` label: they are only logged, never
   used, and sanitized like every other value.
-- **Once at startup (INFO):** which tokens are trusted and how they're read: `Access tokens: issuer=..., audience=...,
-  principal claim=..., role mapping=..., scope mapping=..., app tokens: ...`. The first thing to check when every
-  call gets 401 or 403.
+- **Once at startup (INFO), one line per trusted issuer:** how its tokens are checked and read: `Trusted issuer
+  'entra': iss=..., audience=..., principal claim=..., id prefix=..., role mapping=..., scope mapping=..., app tokens: ...`.
+  The first thing to check when every call gets 401 or 403.
+- **`issuer=`** in each access line names the trusted issuer the token came from (`auth-server`, `entra`).
 - Never logged: the token, request bodies, query strings. `/actuator/health` is skipped (probe noise).
 - Handled exceptions are not logged again (`spring.mvc.log-resolved-exception=false`): with DevTools, Spring would
   log every deliberate 403/404/409 as a WARN `Resolved [...]` line; the access log already shows the request and status.
 - Logger `io.github.debajdutta.orderservice.access` (raise to WARN to silence it).
 
-**Debug logging (off by default):** `SPRING_PROFILES_ACTIVE=debug ./start.sh --skip-tests` loads
+**Debug logging (off by default):** add the profile `debug` to the issuer profile(s), e.g.
+`SPRING_PROFILES_ACTIVE=auth-server,debug ./start.sh --skip-tests` (`debug` alone would trust no issuer). It loads
 [`application-debug.properties`](src/main/resources/application-debug.properties):
 
 | Logger | Level | Shows |
@@ -383,7 +489,7 @@ io.github.debajdutta.orderservice
 ├── common
 │   ├── exception/    Exceptions + GlobalExceptionHandler (Problem Details)
 │   └── web/          PageResponse, CurrentActorProvider
-├── security/         SecurityConfig (rules), TokenAuthorities (token → roles/scopes), Roles, OrderAccess (ownership), actor, 401/403 handlers
+├── security/         SecurityConfig (rules, issuer selection), TrustedIssuersProperties + IssuerJwtDecoders (trusted issuers), TokenAuthorities (token → roles/scopes), Roles, OrderAccess (ownership), actor, 401/403 handlers
 └── config/           API versioning, sample data
 ```
 
@@ -409,7 +515,10 @@ Settings are in `src/main/resources/application.properties`; database values com
 | `DB_PASSWORD` | *(none, required)* | MySQL password |
 | `app.seed-data` | `true` | Generate sample orders on startup |
 | `app.seed-order-count` | `100` | Number of orders to top the table up to |
-| `AUTH_ISSUER_URI` | `http://localhost:9000` | The authorization server whose tokens are accepted |
+| `AUTH_ISSUER_URI` | `http://localhost:9000` | Our auth-server's issuer (`app.security.issuers.auth-server.issuer-uri`) |
+| `AUTH_AUDIENCE` | `order-service` | The audience its tokens must carry |
+| `SPRING_PROFILES_ACTIVE` | *(none → `auth-server`)* | Which token issuers are trusted (`auth-server`, `entra`, or both) and `debug` logging |
+| `ENTRA_ISSUER_URI`, `ENTRA_API_CLIENT_ID` | *(none; profile `entra`)* | Entra's issuer and the API's client ID, from `infra/entra/generated/entra.env` |
 
 Sample data is deterministic and existing rows are never changed. To regenerate: `TRUNCATE TABLE orders;` and restart.
 

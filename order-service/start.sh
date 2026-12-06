@@ -17,8 +17,9 @@ fi
 # Users sign in at the authorization server (auth-server, http://localhost:9000 by default;
 # override with AUTH_ISSUER_URI). Start it before calling the API with a token.
 #
-# Profile "entra" (SPRING_PROFILES_ACTIVE=entra ./start.sh): trust Microsoft Entra ID instead. The tenant-specific
-# values (ENTRA_ISSUER_URI, ENTRA_API_CLIENT_ID) come from the file Terraform writes in infra/entra (git-ignored).
+# One profile per token issuer: auth-server (the default), entra, or both: SPRING_PROFILES_ACTIVE=auth-server,entra.
+# For entra, the tenant-specific values (ENTRA_ISSUER_URI, ENTRA_API_CLIENT_ID) come from the file Terraform writes
+# in infra/entra (git-ignored).
 if [[ ",${SPRING_PROFILES_ACTIVE:-}," == *,entra,* ]]; then
   ENTRA_ENV="../infra/entra/generated/entra.env"
   if [[ ! -f "$ENTRA_ENV" ]]; then

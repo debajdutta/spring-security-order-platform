@@ -24,12 +24,12 @@ import java.util.Map;
  *   Entra:            "scp": "Orders.Read Orders.Write",        "roles": ["Orders.Reader"]
  *   authorities:      SCOPE_orders.read, SCOPE_orders.write, ROLE_READER     (the same for both)
  * </pre>
- * Provider names are translated with the mappings in {@link TokenClaimsProperties}: an empty mapping keeps names
+ * Each issuer's names are translated with its mappings ({@link TrustedIssuersProperties.Issuer}): an empty mapping keeps names
  * as they are; a configured mapping is an allow-list (unmapped names are dropped and logged at DEBUG).
  * <p>
  * <b>Application tokens</b> (a client acting for itself, no user): Entra puts the application permission in
  * {@code roles} and sends no {@code scp}. When the token is marked as an application token
- * ({@link TokenClaimsProperties.AppToken}, Entra: {@code idtyp=app}), each of its roles listed there also grants
+ * ({@link TrustedIssuersProperties.AppToken}, Entra: {@code idtyp=app}), each of its roles listed there also grants
  * a scope, so the batch job's token gives the same authorities as with our auth-server:
  * <pre>
  *   Entra:        "idtyp": "app", "roles": ["Orders.Reader"]           (no scp)
@@ -54,17 +54,18 @@ public class TokenAuthorities implements Converter<Jwt, Collection<GrantedAuthor
     private final JwtGrantedAuthoritiesConverter scopes = new JwtGrantedAuthoritiesConverter();
     private final Map<String, String> roleMapping;
     private final Map<String, String> scopeMapping;
-    private final TokenClaimsProperties.AppToken appToken;
+    private final TrustedIssuersProperties.AppToken appToken;
 
     /** Names used as they are (our auth-server's tokens). */
     public TokenAuthorities() {
-        this(TokenClaimsProperties.defaults());
+        this(TrustedIssuersProperties.Issuer.passThrough());
     }
 
-    public TokenAuthorities(TokenClaimsProperties properties) {
-        this.roleMapping = properties.roles();
-        this.scopeMapping = properties.scopes();
-        this.appToken = properties.appToken();
+    /** Reads tokens with this issuer's mappings and app-token settings. */
+    public TokenAuthorities(TrustedIssuersProperties.Issuer issuer) {
+        this.roleMapping = issuer.roles();
+        this.scopeMapping = issuer.scopes();
+        this.appToken = issuer.appToken();
     }
 
     @Override

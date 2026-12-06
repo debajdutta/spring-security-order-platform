@@ -17,16 +17,18 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.text.ParseException;
 import java.util.List;
+import java.util.Map;
 
 /**
  * One INFO line per API request: who called (the user and the client app), with which rights, and the result.
  * <pre>
- * GET /api/v1/orders -> 200 (12 ms) user=paige client=postman roles=[READER] scopes=[openid, orders.read]
- * GET /api/v1/orders -> 200 (15 ms) user=a48466a0-... client=35da0bab-... roles=[READER] scopes=[orders.read, orders.write]
+ * GET /api/v1/orders -> 200 (12 ms) issuer=auth-server user=paige client=postman roles=[READER] scopes=[openid, orders.read]
+ * GET /api/v1/orders -> 200 (15 ms) issuer=entra user=entra:a48466a0-... client=35da0bab-... roles=[READER] scopes=[orders.read, orders.write]
  * GET /api/v1/orders -> 401 (2 ms) user=- reason="An error occurred while attempting to decode the Jwt: ..." token(unverified): iss=https://login.microsoftonline.com/.../v2.0 kid=xH9DJH3...
  * </pre>
- * {@code user} is the principal: the token's {@code sub} (our auth-server) or {@code oid} (Microsoft Entra ID),
- * see {@link TokenClaimsProperties}. {@code roles} and {@code scopes} are the <b>effective</b> ones, after the
+ * {@code issuer} is the trusted issuer's configured name ({@link TrustedIssuersProperties}): with several issuers it
+ * shows at a glance which one each call came from. {@code user} is the principal: the token's {@code sub} (our
+ * auth-server) or {@code entra:} + {@code oid} (Microsoft Entra ID). {@code roles} and {@code scopes} are the <b>effective</b> ones, after the
  * provider's names were translated: exactly what the access rules checked (Entra's {@code Orders.Reader} shows
  * as {@code READER}). Roles and scopes the token carried but we don't use are not listed (DEBUG log of
  * {@link TokenAuthorities}).
@@ -60,6 +62,18 @@ public class AccessLogFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(LOGGER);
 
+    /** Trusted issuer URI to its configured name. */
+    private final Map<String, String> issuerNames;
+
+    /** Without issuer names: the issuer is shown by its {@code iss}. */
+    public AccessLogFilter() {
+        this(Map.of());
+    }
+
+    public AccessLogFilter(Map<String, String> issuerNames) {
+        this.issuerNames = Map.copyOf(issuerNames);
+    }
+
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         return request.getRequestURI().startsWith("/actuator/health");
@@ -78,7 +92,7 @@ public class AccessLogFilter extends OncePerRequestFilter {
         }
     }
 
-    private static String caller(HttpServletRequest request) {
+    private String caller(HttpServletRequest request) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || auth instanceof AnonymousAuthenticationToken || !auth.isAuthenticated()) {
             Object reason = request.getAttribute(AUTH_ERROR_ATTRIBUTE);
@@ -93,7 +107,9 @@ public class AccessLogFilter extends OncePerRequestFilter {
             if (client == null) {
                 client = token.getToken().getClaimAsString("azp");
             }
-            return "user=" + LogSafe.value(token.getName()) + " client=" + LogSafe.value(client)
+            String iss = token.getToken().getClaimAsString("iss");
+            String issuer = iss == null ? null : issuerNames.getOrDefault(iss, iss);
+            return "issuer=" + LogSafe.value(issuer) + " user=" + LogSafe.value(token.getName()) + " client=" + LogSafe.value(client)
                     + " roles=" + LogSafe.value(withPrefix(auth, "ROLE_")) + " scopes=" + LogSafe.value(scopes);
         }
         return "user=" + LogSafe.value(auth.getName()) + " scopes=" + LogSafe.value(scopes);   // e.g. a test user

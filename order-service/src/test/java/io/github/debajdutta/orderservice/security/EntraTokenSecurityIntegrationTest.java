@@ -12,7 +12,6 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -24,6 +23,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -36,10 +36,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * The access policy with <b>Microsoft Entra ID</b> tokens (profile {@code entra}, the real
  * {@code application-entra.properties}): Entra's names ({@code scp: "Orders.Read Orders.Write"},
  * {@code roles: ["Orders.Writer"]}) must give exactly the same decisions as our auth-server's tokens
- * ({@link OrderSecurityIntegrationTest}), and the caller must be the token's {@code oid}.
+ * ({@link OrderSecurityIntegrationTest}), and the caller must be the token's {@code oid}, prefixed {@code entra:}.
  * <p>
  * The tokens are built here with the claims Entra issues (see the step 4.2 README section) and returned by a mocked
- * {@link JwtDecoder}, so each request goes through the real converter (principal claim, name mapping), the URL
+ * {@link IssuerJwtDecoders}, so each request goes through the real issuer selection, converter (principal claim,
+ * prefix, name mapping), the URL
  * rules, the role hierarchy and the ownership check. What the mock skips is signature, issuer and audience
  * checking, which Spring Security does with the tenant's keys; that part is tested by hand against Entra.
  *
@@ -77,7 +78,7 @@ class EntraTokenSecurityIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired OrderRepository orders;
-    @MockitoBean JwtDecoder jwtDecoder;
+    @MockitoBean IssuerJwtDecoders decoders;
 
     private long pennsOrder;
     private long adasOrder;
@@ -85,9 +86,9 @@ class EntraTokenSecurityIntegrationTest {
     @BeforeEach
     void setUp() {
         orders.deleteAll();
-        // Orders created with Entra tokens are recorded under the creator's oid
-        pennsOrder = orders.save(Order.create("C1", "Mouse", 1, new BigDecimal("5.00"), PENN)).getId();
-        adasOrder = orders.save(Order.create("C2", "Lamp", 1, new BigDecimal("20.00"), ADA)).getId();
+        // Orders created with Entra tokens are recorded under "entra:" + the creator's oid
+        pennsOrder = orders.save(Order.create("C1", "Mouse", 1, new BigDecimal("5.00"), "entra:" + PENN)).getId();
+        adasOrder = orders.save(Order.create("C2", "Lamp", 1, new BigDecimal("20.00"), "entra:" + ADA)).getId();
     }
 
     // ---------- Users (Authorization Code + PKCE through Postman): scp + roles ----------
@@ -102,15 +103,16 @@ class EntraTokenSecurityIntegrationTest {
 
         // The access log shows the oid and the effective (mapped) rights
         assertThat(output).contains("GET /api/v1/orders -> 200")
-                .contains("user=" + PAIGE + " client=" + POSTMAN_APP + " roles=[READER] scopes=[orders.read, orders.write]");
+                .contains("issuer=entra user=entra:" + PAIGE + " client=" + POSTMAN_APP
+                        + " roles=[READER] scopes=[orders.read, orders.write]");
     }
 
     @Test
-    void writerCreatesAndIsRecordedByOid() throws Exception {
+    void writerCreatesAndIsRecordedByPrefixedOid() throws Exception {
         mvc.perform(post("/api/v1/orders").with(user("penn", PENN, "Orders.Writer"))
                         .contentType(MediaType.APPLICATION_JSON).content(NEW_ORDER))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.createdBy").value(PENN));
+                .andExpect(jsonPath("$.createdBy").value("entra:" + PENN));
     }
 
     @Test
@@ -128,7 +130,7 @@ class EntraTokenSecurityIntegrationTest {
         mvc.perform(patch("/api/v1/orders/" + pennsOrder + "/status").with(user("ada", ADA, "Orders.Admin"))
                         .contentType(MediaType.APPLICATION_JSON).content(CONFIRM))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.updatedBy").value(ADA));
+                .andExpect(jsonPath("$.updatedBy").value("entra:" + ADA));
         mvc.perform(delete("/api/v1/orders/" + pennsOrder).with(user("ada", ADA, "Orders.Admin")))
                 .andExpect(status().isNoContent());
     }
@@ -154,7 +156,7 @@ class EntraTokenSecurityIntegrationTest {
                 .andExpect(status().isForbidden());
 
         assertThat(output).contains("GET /api/v1/orders -> 200")
-                .contains("user=" + BATCH_SERVICE_PRINCIPAL + " client=" + BATCH_APP + " roles=[READER] scopes=[orders.read]");
+                .contains("user=entra:" + BATCH_SERVICE_PRINCIPAL + " client=" + BATCH_APP + " roles=[READER] scopes=[orders.read]");
     }
 
     @Test
@@ -167,7 +169,7 @@ class EntraTokenSecurityIntegrationTest {
 
     /** A user's token through Postman: pairwise sub, oid, delegated scopes in scp, app roles. */
     private RequestPostProcessor user(String name, String oid, String... roles) {
-        Jwt.Builder token = entraToken(name + "-token")
+        Jwt.Builder token = entraToken(name)
                 .subject("pairwise-" + name)              // differs per app: never used
                 .claim("oid", oid)
                 .claim("azp", POSTMAN_APP)
@@ -182,7 +184,7 @@ class EntraTokenSecurityIntegrationTest {
 
     /** order-batch acting for itself: sub = oid = its service principal, application role, no scp; idtyp=app if marked. */
     private RequestPostProcessor batchApp(boolean marked) {
-        Jwt.Builder token = entraToken(marked ? "batch-token" : "batch-token-unmarked")
+        Jwt.Builder token = entraToken(marked ? "batch" : "batch-unmarked")
                 .subject(BATCH_SERVICE_PRINCIPAL)
                 .claim("oid", BATCH_SERVICE_PRINCIPAL)
                 .claim("azp", BATCH_APP)
@@ -194,19 +196,22 @@ class EntraTokenSecurityIntegrationTest {
         return bearer(token.build());
     }
 
-    private static Jwt.Builder entraToken(String value) {
-        return Jwt.withTokenValue(value)
+    private static final String ENTRA_ISSUER = "https://login.microsoftonline.com/00000000-0000-0000-0000-00000000000t/v2.0";
+
+    /** The token string carries the Entra iss (the API picks the issuer from it); the claims come from the mock. */
+    private static Jwt.Builder entraToken(String id) {
+        return Jwt.withTokenValue(TestTokens.jwt(ENTRA_ISSUER, id))
                 .header("alg", "RS256")
-                .issuer("https://login.microsoftonline.com/00000000-0000-0000-0000-00000000000t/v2.0")
+                .issuer(ENTRA_ISSUER)
                 .audience(List.of("00000000-0000-0000-0000-0000000000a1"))
                 .claim("ver", "2.0")
                 .issuedAt(Instant.now())
                 .expiresAt(Instant.now().plusSeconds(3600));
     }
 
-    /** Sends the token as "Authorization: Bearer ..."; the mocked decoder returns its claims. */
+    /** Sends the token as "Authorization: Bearer ..."; the mocked decoder of issuer "entra" returns its claims. */
     private RequestPostProcessor bearer(Jwt token) {
-        when(jwtDecoder.decode(token.getTokenValue())).thenReturn(token);
+        when(decoders.decode(TestTokens.issuerNamed("entra"), eq(token.getTokenValue()))).thenReturn(token);
         return request -> {
             request.addHeader("Authorization", "Bearer " + token.getTokenValue());
             return request;

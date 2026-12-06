@@ -2,8 +2,8 @@ package io.github.debajdutta.orderservice.security;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.core.convert.converter.Converter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -14,11 +14,21 @@ import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.authorization.AuthorizationManagers;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationProvider;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.oauth2.server.resource.authentication.JwtIssuerAuthenticationManagerResolver;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 import static io.github.debajdutta.orderservice.security.Roles.ADMIN;
 import static io.github.debajdutta.orderservice.security.Roles.READER;
@@ -36,14 +46,18 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  * the token, so the API would be completely open. Every protection below must be declared explicitly.
  *
  * The API is an OAuth2 <b>resource server</b>: it doesn't know passwords. Users sign in at the
- * authorization server (our auth-server, or Microsoft Entra ID with the profile "entra"), which issues a signed JWT access
- * token. Each request carries it as "Authorization: Bearer &lt;token&gt;". Spring Security verifies
- * the signature with the issuer's public keys (found via spring.security.oauth2.resourceserver.jwt.issuer-uri),
- * the issuer, the expiry and the audience (the token must be issued for this API,
- * spring.security.oauth2.resourceserver.jwt.audiences); {@link TokenAuthorities} turns the token's roles and
- * scopes into authorities, translating the provider's names into ours ({@link TokenClaimsProperties}).
- * The user is the claim configured as app.security.token.principal-claim: "sub" for our auth-server (e.g. "penn"),
- * "oid" for Microsoft Entra ID (profile "entra").
+ * authorization server, which issues a signed JWT access token. Each request carries it as
+ * "Authorization: Bearer &lt;token&gt;". The API trusts the token issuers configured under app.security.issuers
+ * ({@link TrustedIssuersProperties}), one Spring profile per issuer: "auth-server" (the default), "entra", or both
+ * ("auth-server,entra"). For each request:
+ *   1. the issuer is chosen from the token's "iss" ({@link JwtIssuerAuthenticationManagerResolver}); an issuer that
+ *      isn't configured -> 401 "Invalid issuer", without ever contacting it;
+ *   2. the token is verified with that issuer's keys and settings: signature, "iss", expiry, audience
+ *      ({@link IssuerJwtDecoders});
+ *   3. it is read with that issuer's settings: who the caller is ("sub", or "oid" for Entra, with an optional prefix
+ *      such as "entra:"), and its roles and scopes translated into ours ({@link TokenAuthorities}).
+ * Reading "iss" before verifying is safe: it only selects which issuer's keys check the token, and step 2 checks
+ * "iss" again under the signature.
  * This class only decides what each role may do, so changing who issues the tokens does not change these rules.
  *
  * How a request is handled:
@@ -55,7 +69,7 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  *   - Every request is logged in one line by {@link AccessLogFilter} (caller, client app, roles, scopes, status).
  *   - The authenticated user is available to the rest of the app through the
  *     {@link org.springframework.security.core.context.SecurityContext SecurityContext}
- *     (SecurityContextActorProvider fills createdBy / updatedBy with the caller: "sub", or "oid" with Entra).
+ *     (SecurityContextActorProvider fills createdBy / updatedBy with the caller: "penn", or "entra:&lt;oid&gt;").
  *
  * Access rules (checked top to bottom, first match wins). Order endpoints need BOTH a scope (what the
  * client app was allowed to do) AND a role (what the user may do): effective access is the intersection.
@@ -80,22 +94,17 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  */
 @Configuration
 @EnableMethodSecurity // enables @PreAuthorize on methods (e.g. OrderService ownership rules)
-@EnableConfigurationProperties(TokenClaimsProperties.class)
+@EnableConfigurationProperties(TrustedIssuersProperties.class)
 public class SecurityConfig {
 
     private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
 
     @Bean
-    SecurityFilterChain apiSecurity(HttpSecurity http, RoleHierarchy roleHierarchy, TokenClaimsProperties tokenClaims,
-                                    @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri:}") String issuer,
-                                    @Value("${spring.security.oauth2.resourceserver.jwt.audiences:}") String audiences)
-            throws Exception {
-        // Once at startup: which tokens this API trusts and how it reads them (no secrets here, IDs only)
-        log.info("Access tokens: issuer={}, audience={}, principal claim={}, role mapping={}, scope mapping={}, app tokens: {}",
-                issuer, audiences, tokenClaims.principalClaim(),
-                tokenClaims.roles().isEmpty() ? "none (names as in the token)" : tokenClaims.roles(),
-                tokenClaims.scopes().isEmpty() ? "none (names as in the token)" : tokenClaims.scopes(),
-                tokenClaims.appToken());
+    SecurityFilterChain apiSecurity(HttpSecurity http, RoleHierarchy roleHierarchy, TrustedIssuersProperties issuers,
+                                    IssuerJwtDecoders decoders) throws Exception {
+        List<TrustedIssuersProperties.Named> trusted = issuers.trusted();   // stops startup if misconfigured
+        // Once at startup: which issuers this API trusts and how it reads their tokens (no secrets here, IDs only)
+        trusted.forEach(issuer -> log.info("Trusted issuer '{}': {}", issuer.name(), issuer.settings()));
         var read = scopeAndRole("orders.read", READER, roleHierarchy);
         var write = scopeAndRole("orders.write", WRITER, roleHierarchy);
         var delete = scopeAndRole("orders.write", ADMIN, roleHierarchy);
@@ -115,10 +124,10 @@ public class SecurityConfig {
                 // Bearer tokens: verify the JWT, build authorities from its roles and scopes;
                 // our 401 handler for missing, invalid or expired tokens...
                 .oauth2ResourceServer(resourceServer -> resourceServer
-                        .jwt(jwt -> jwt.jwtAuthenticationConverter(tokenAuthenticationConverter(tokenClaims)))
+                        .authenticationManagerResolver(issuerResolver(trusted, decoders))
                         .authenticationEntryPoint(ProblemDetailsSecurityHandlers.unauthorized()))
-                // One INFO line per request (who, which app, rights, status), wrapping token validation and the rules
-                .addFilterBefore(new AccessLogFilter(), BearerTokenAuthenticationFilter.class)
+                // One INFO line per request (issuer, who, which app, rights, status), wrapping token validation and the rules
+                .addFilterBefore(new AccessLogFilter(issuerNames(trusted)), BearerTokenAuthenticationFilter.class)
                 // ...and for all other 401/403 decisions taken by the access rules above
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint(ProblemDetailsSecurityHandlers.unauthorized())
@@ -141,16 +150,45 @@ public class SecurityConfig {
     }
 
     /**
-     * Builds the {@link org.springframework.security.core.Authentication Authentication} for a verified token:
-     * principal name = the configured claim ({@code sub} by default, {@code oid} with Entra), authorities from
-     * {@link TokenAuthorities}. The principal name is what {@code Authentication.getName()} returns, so it is
-     * the caller in the access log, {@code createdBy} / {@code updatedBy}, and the "own orders" check (OrderAccess).
+     * Picks the {@link AuthenticationManager} for a token by its {@code iss}: one per trusted issuer, each verifying
+     * with that issuer's keys ({@link IssuerJwtDecoders}) and reading with its settings. Spring's
+     * {@link JwtIssuerAuthenticationManagerResolver} reads {@code iss} from the (not yet verified) token and asks us for
+     * the manager; for an issuer we don't trust we return none, and it answers 401 "Invalid issuer".
      */
-    static JwtAuthenticationConverter tokenAuthenticationConverter(TokenClaimsProperties tokenClaims) {
-        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
-        converter.setPrincipalClaimName(tokenClaims.principalClaim());
-        converter.setJwtGrantedAuthoritiesConverter(new TokenAuthorities(tokenClaims));
-        return converter;
+    static JwtIssuerAuthenticationManagerResolver issuerResolver(List<TrustedIssuersProperties.Named> trusted,
+                                                                 IssuerJwtDecoders decoders) {
+        Map<String, AuthenticationManager> managers = new HashMap<>();
+        for (TrustedIssuersProperties.Named issuer : trusted) {
+            JwtAuthenticationProvider provider = new JwtAuthenticationProvider(token -> decoders.decode(issuer, token));
+            provider.setJwtAuthenticationConverter(tokenAuthenticationConverter(issuer.settings()));
+            managers.put(issuer.settings().issuerUri(), provider::authenticate);
+        }
+        return new JwtIssuerAuthenticationManagerResolver(managers::get);
+    }
+
+    /** Issuer URI to its configured name, for the access log ({@code issuer=entra}). */
+    private static Map<String, String> issuerNames(List<TrustedIssuersProperties.Named> trusted) {
+        Map<String, String> names = new HashMap<>();
+        trusted.forEach(issuer -> names.put(issuer.settings().issuerUri(), issuer.name()));
+        return names;
+    }
+
+    /**
+     * Builds the {@link org.springframework.security.core.Authentication Authentication} for a verified token of one
+     * issuer: principal name = that issuer's ID prefix + its principal claim ({@code penn}; {@code entra:<oid>}),
+     * authorities from {@link TokenAuthorities} with that issuer's mappings. The principal name is what
+     * {@code Authentication.getName()} returns, so it is the caller in the access log, {@code createdBy} /
+     * {@code updatedBy}, and the "own orders" check (OrderAccess). A token without that claim is rejected (401).
+     */
+    static Converter<Jwt, AbstractAuthenticationToken> tokenAuthenticationConverter(TrustedIssuersProperties.Issuer issuer) {
+        TokenAuthorities authorities = new TokenAuthorities(issuer);
+        return jwt -> {
+            String id = jwt.getClaimAsString(issuer.principalClaim());
+            if (id == null || id.isBlank()) {
+                throw new InvalidBearerTokenException("The token has no '" + issuer.principalClaim() + "' claim");
+            }
+            return new JwtAuthenticationToken(jwt, authorities.convert(jwt), issuer.idPrefix() + id);
+        };
     }
 
     /**
