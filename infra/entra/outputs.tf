@@ -76,6 +76,11 @@ resource "local_sensitive_file" "postman_environment" {
       { key = "entraBatchClientId", value = azuread_application.batch.client_id, enabled = true },
       { key = "entraBatchClientSecret", value = azuread_application_password.batch.value, type = "secret", enabled = true },
       { key = "entraBatchScope", value = local.batch_scope, enabled = true },
+      # The callers' identities as order-service sees them ("entra:" + object ID), for the admin requests that grant
+      # them regions (phase 5). Tenant-specific, so they live here, not in the collection.
+      { key = "entraPaigeId", value = "entra:${azuread_user.test["paige"].object_id}", enabled = true },
+      { key = "entraPennId", value = "entra:${azuread_user.test["penn"].object_id}", enabled = true },
+      { key = "entraBatchId", value = "entra:${azuread_service_principal.batch.object_id}", enabled = true },
     ]
     _postman_variable_scope = "environment"
   })

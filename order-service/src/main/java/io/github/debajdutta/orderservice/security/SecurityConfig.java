@@ -81,6 +81,7 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  *   PUT, PATCH     /api/{v}/orders/**    scope orders.write + role WRITER   (replace, change status; only own orders, see below)
  *   DELETE         /api/{v}/orders/**    scope orders.write + role ADMIN
  *   GET            /api/{v}/me           any valid token (who am I, which regions may I see)
+ *   any            /api/{v}/admin/**     scope orders.write + role ADMIN    (region grants)
  *   anything else                        denied: a new endpoint must get a rule before it can be called
  *
  * Examples: penn (WRITER) through an app granted only orders.read can read but not create (403: the app
@@ -109,6 +110,7 @@ public class SecurityConfig {
         var read = scopeAndRole("orders.read", READER, roleHierarchy);
         var write = scopeAndRole("orders.write", WRITER, roleHierarchy);
         var delete = scopeAndRole("orders.write", ADMIN, roleHierarchy);
+        var admin = scopeAndRole("orders.write", ADMIN, roleHierarchy);
         http
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -121,6 +123,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/api/*/orders/**").access(write)
                         .requestMatchers(HttpMethod.PATCH, "/api/*/orders/**").access(write)
                         .requestMatchers(HttpMethod.DELETE, "/api/*/orders/**").access(delete)
+                        // Managing region grants: ADMIN and the write scope (the service checks ADMIN again)
+                        .requestMatchers("/api/*/admin/**").access(admin)
                         // Who am I: any valid token, about yourself only
                         .requestMatchers(HttpMethod.GET, "/api/*/me").authenticated()
                         .anyRequest().denyAll())

@@ -1168,6 +1168,243 @@
           }
         }
       ]
+    },
+    {
+      "name": "Admin - region grants (as ssop.ada)",
+      "description": "Gives the Entra users the same regions as their auth-server namesakes. Their identities (entra:<oid>) are tenant-specific: they come from the Terraform-generated environment (entraPaigeId, entraPennId, entraBatchId). Needs order-service started with the entra profile (e.g. auth-server,entra). Sign in as ssop.ada.",
+      "auth": {
+        "type": "oauth2",
+        "oauth2": [
+          {
+            "key": "tokenName",
+            "value": "Entra: ada (admin)",
+            "type": "string"
+          },
+          {
+            "key": "grant_type",
+            "value": "authorization_code_with_pkce",
+            "type": "string"
+          },
+          {
+            "key": "authUrl",
+            "value": "{{entraAuthUrl}}",
+            "type": "string"
+          },
+          {
+            "key": "accessTokenUrl",
+            "value": "{{entraTokenUrl}}",
+            "type": "string"
+          },
+          {
+            "key": "clientId",
+            "value": "{{entraPostmanClientId}}",
+            "type": "string"
+          },
+          {
+            "key": "scope",
+            "value": "{{entraUserScopes}}",
+            "type": "string"
+          },
+          {
+            "key": "redirect_uri",
+            "value": "https://oauth.pstmn.io/v1/callback",
+            "type": "string"
+          },
+          {
+            "key": "useBrowser",
+            "value": true,
+            "type": "boolean"
+          },
+          {
+            "key": "challengeAlgorithm",
+            "value": "S256",
+            "type": "string"
+          },
+          {
+            "key": "state",
+            "value": "{{$randomUUID}}",
+            "type": "string"
+          },
+          {
+            "key": "client_authentication",
+            "value": "body",
+            "type": "string"
+          },
+          {
+            "key": "addTokenTo",
+            "value": "header",
+            "type": "string"
+          },
+          {
+            "key": "authRequestParams",
+            "value": [
+              {
+                "key": "prompt",
+                "value": "select_account",
+                "enabled": true,
+                "send_as": "request_url"
+              }
+            ],
+            "type": "any"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "Grant ssop.paige US",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/region-grants/{{entraPaigeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "region-grants",
+                "{{entraPaigeId}}"
+              ]
+            },
+            "description": "entra:<paige's oid> -> [US].",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"regions\": [\n    \"US\"\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "Grant ssop.penn EU",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/region-grants/{{entraPennId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "region-grants",
+                "{{entraPennId}}"
+              ]
+            },
+            "description": "entra:<penn's oid> -> [EU].",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"regions\": [\n    \"EU\"\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "Grant the batch app all regions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/region-grants/{{entraBatchId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "region-grants",
+                "{{entraBatchId}}"
+              ]
+            },
+            "description": "entra:<batch service principal> -> [EU, US, APAC].",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"regions\": [\n    \"EU\",\n    \"US\",\n    \"APAC\"\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "List all grants",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/region-grants",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "region-grants"
+              ]
+            },
+            "description": "Both issuers' callers, each under their own identity."
+          }
+        }
+      ]
     }
   ],
   "variable": [

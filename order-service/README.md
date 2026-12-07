@@ -378,7 +378,7 @@ and works the same for both token issuers.
 |---|---|
 | Every order has a **region** (`EU`, `US`, `APAC`), set at creation, never changed | 5.1 ✅ |
 | Which regions a caller may see is a **region grant** in order-service's database | 5.1 ✅ |
-| Admins manage grants through an admin API; a change counts on the caller's next request | 5.2 |
+| Admins manage grants through an admin API; a change counts on the caller's next request | 5.2 ✅ |
 | Lists and search show only the caller's regions (filtered in the query: paging and totals stay right) | 5.3 |
 | A single order outside your regions → **404** (its existence isn't revealed); creating outside → 403 | 5.4 |
 | The customer's name is masked for Readers | 5.5 |
@@ -421,6 +421,28 @@ is the seam where that would plug in.
   ada: `"regions": ["EU", "US", "APAC"], "unrestricted": true`. An Entra user before any grant: `"regions": []`.
   Postman: **Who am I** in every user folder of both collections. DEBUG shows each lookup:
   `Data scope for paige: regions=[US]`.
+
+**Step 5.2: managing grants (admin API)**
+
+| Request | Body | Answer |
+|---|---|---|
+| `GET /api/v1/admin/region-grants` | | every caller with their regions |
+| `GET /api/v1/admin/region-grants/{principal}` | | `{"principal":"paige","regions":["US"]}` (`[]` if none) |
+| `PUT /api/v1/admin/region-grants/{principal}` | `{"regions":["US","EU"]}` | the new set (replaces; `[]` removes all) |
+| `DELETE /api/v1/admin/region-grants/{principal}` | | 204, all removed (offboarding) |
+
+- `{principal}` is the caller's identity exactly as `GET /api/v1/me` shows it: `paige`, `entra:<oid>`.
+- **Who may:** ADMIN role **and** the `orders.write` scope (URL rule), and ADMIN again on the service methods
+  (`@PreAuthorize`, defence in depth). penn, paige, or ada through a read-only app → **403**.
+- **Takes effect on the caller's next request:** the scope is read from the table on every request, so paige's
+  `GET /api/v1/me` shows the new regions with the token she already has.
+- **Audit:** one line per change on the logger `io.github.debajdutta.orderservice.audit`:
+  `Region grants changed by ada: paige [US] -> [EU, US]`; new rows record the admin in `created_by`.
+  Not built: maker-checker (a second admin approving).
+- **Entra users:** Terraform writes their identities into the generated Postman environment (`entraPaigeId`,
+  `entraPennId`, `entraBatchId` = `entra:<oid>`); the Entra collection's folder *Admin – region grants (as ssop.ada)*
+  gives them the same regions as their auth-server namesakes (order-service started with the `entra` profile).
+- Postman: *Security → Admin – region grants (as ada)*, run after the other folders; it ends by restoring paige to `[US]`.
 
 ## Logging
 

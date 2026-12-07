@@ -97,7 +97,8 @@ terraform apply       # creates them (type "yes")
 - Printed outputs: issuer, API client ID (the token audience), scopes, client IDs, test-user names.
 - In `generated/` (git-ignored, readable only by you):
   - `entra.env`: values for order-service's `entra` profile,
-  - `order-service-entra.postman_environment.json`: import into Postman,
+  - `order-service-entra.postman_environment.json`: import into Postman (also holds the test users' and the batch
+    app's identities as order-service sees them, `entraPaigeId` etc. = `entra:<object id>`, for granting them regions),
   - `test-users.txt`: sign-in names and generated passwords.
 - The batch client secret: `terraform output -raw batch_client_secret` (also in the Postman environment).
 
