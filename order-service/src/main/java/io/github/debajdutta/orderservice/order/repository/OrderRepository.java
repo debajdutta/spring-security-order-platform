@@ -1,12 +1,17 @@
 package io.github.debajdutta.orderservice.order.repository;
 
 import io.github.debajdutta.orderservice.order.domain.Order;
-import io.github.debajdutta.orderservice.order.domain.OrderStatus;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
-public interface OrderRepository extends JpaRepository<Order, Long> {
+import java.util.List;
 
-    Page<Order> findByStatus(OrderStatus status, Pageable pageable);
+/**
+ * Orders. {@link JpaSpecificationExecutor} lets the service compose filters (status, the caller's regions) as
+ * {@link org.springframework.data.jpa.domain.Specification Specifications}: see {@code OrderSpecifications}.
+ */
+public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecificationExecutor<Order> {
+
+    /** The newest orders, unfiltered: for the @PostFilter demonstration ({@code GET /api/v1/orders/recent}). */
+    List<Order> findTop10ByOrderByIdDesc();
 }

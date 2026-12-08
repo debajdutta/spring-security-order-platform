@@ -25,7 +25,7 @@ import java.util.Set;
  * Looked up on every call, so a changed grant counts on the caller's next request (no cache; one small indexed query).
  */
 @Slf4j
-@Component
+@Component("dataScope")   // named for SpEL: @dataScope.current() in @PostFilter / @PreAuthorize
 @RequiredArgsConstructor
 public class RegionGrantDataScopeProvider implements DataScopeProvider {
 

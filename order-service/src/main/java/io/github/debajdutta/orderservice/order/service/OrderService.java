@@ -9,23 +9,36 @@ import io.github.debajdutta.orderservice.order.dto.OrderDtos.CreateOrderRequest;
 import io.github.debajdutta.orderservice.order.dto.OrderDtos.OrderResponse;
 import io.github.debajdutta.orderservice.order.dto.OrderDtos.UpdateOrderRequest;
 import io.github.debajdutta.orderservice.order.repository.OrderRepository;
+import io.github.debajdutta.orderservice.order.repository.OrderSpecifications;
+import io.github.debajdutta.orderservice.security.DataScope;
+import io.github.debajdutta.orderservice.security.DataScopeProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.access.prepost.PostFilter;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.access.prepost.PreFilter;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * Business logic for orders. Controllers stay thin; transactions and rules live here.
  *
- * Access is checked at two levels:
- *   - URL rules in security/SecurityConfig: which role may call which endpoint at all.
+ * Access is checked at three levels:
+ *   - URL rules in security/SecurityConfig: which role (and app scope) may call which endpoint at all.
  *   - {@link org.springframework.security.access.prepost.PreAuthorize @PreAuthorize} on methods below: rules that need the order's data
  *     ("a WRITER may change only orders they created; an ADMIN may change any").
  *     On the service, not the controller, so they apply whatever calls the method.
- * The ownership check runs before the method body; a denial becomes a 403 (GlobalExceptionHandler).
+ *     The ownership check runs before the method body; a denial becomes a 403 (GlobalExceptionHandler).
+ *   - Data-level access: which orders the caller may see at all, by region ({@link DataScopeProvider}).
+ *     Lists filter in the query ({@link #list}); {@link #recent} and {@link #bulkConfirm} demonstrate
+ *     {@link PostFilter @PostFilter} and {@link PreFilter @PreFilter} and their limits.
  */
 @Slf4j
 @Service
@@ -35,12 +48,67 @@ public class OrderService {
 
     private final OrderRepository repository;
     private final CurrentActorProvider actorProvider;
+    private final DataScopeProvider dataScope;
 
+    /**
+     * One page of the orders the caller may see: the optional status and the caller's regions are conditions in the
+     * same query ({@link OrderSpecifications}), so paging and {@code totalElements} count only visible orders.
+     * An ADMIN sees all regions; a caller without grants gets an empty page (no query: {@code IN ()} is invalid SQL).
+     */
     public Page<OrderResponse> list(OrderStatus status, Pageable pageable) {
-        Page<Order> page = (status == null)
-                ? repository.findAll(pageable)
-                : repository.findByStatus(status, pageable);
-        return page.map(OrderResponse::from);
+        DataScope scope = dataScope.current();
+        if (!scope.unrestricted() && scope.regions().isEmpty()) {
+            log.debug("Listing orders for {}: no regions granted, empty page", actorProvider.currentActor());
+            return Page.empty(pageable);
+        }
+        List<Specification<Order>> conditions = new ArrayList<>();
+        if (status != null) {
+            conditions.add(OrderSpecifications.hasStatus(status));
+        }
+        if (!scope.unrestricted()) {
+            conditions.add(OrderSpecifications.inRegions(scope.regions()));
+        }
+        log.debug("Listing orders for {} within {}", actorProvider.currentActor(), scope);
+        return repository.findAll(Specification.allOf(conditions), pageable).map(OrderResponse::from);
+    }
+
+    /**
+     * <b>{@link PostFilter @PostFilter} demonstration</b> ({@code GET /api/v1/orders/recent}): loads the 10 newest
+     * orders of ALL regions, then Spring Security removes those outside the caller's regions from the returned list
+     * ({@code filterObject} = each element). Correct, but note the cost, which is why {@link #list} filters in the
+     * query instead: every row is loaded first; the caller gets fewer than 10 (only the visible part of the newest
+     * 10, not "my 10 newest"); the expression runs once per element (here a grant lookup each time); and it can't
+     * work on a {@code Page}. Fine for a small, bounded list as a last safety net, never as the main data filter.
+     * The list must be mutable: Spring Security removes elements from it.
+     */
+    @PostFilter("@dataScope.current().allows(filterObject.region())")
+    public List<OrderResponse> recent() {
+        return repository.findTop10ByOrderByIdDesc().stream().map(OrderResponse::from)
+                .collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    /**
+     * <b>{@link PreFilter @PreFilter} demonstration</b> ({@code POST /api/v1/orders/bulk-confirm}): before the
+     * method runs, Spring Security removes from {@code ids} every order the caller may not change
+     * ({@code @orderAccess.canChange}: in their regions, and their own unless ADMIN). Then each remaining CREATED
+     * order is confirmed. Weakness: the removal is silent, so the response must say what was actually done (the
+     * controller reports requested vs confirmed); the expression runs once per element (an order and a grant lookup
+     * each). Returns the confirmed ids.
+     */
+    @Transactional
+    @PreFilter("@orderAccess.canChange(filterObject, authentication)")
+    public List<Long> bulkConfirm(List<Long> ids) {
+        List<Long> confirmed = new ArrayList<>();
+        for (Long id : ids) {
+            repository.findById(id).filter(order -> order.getStatus() == OrderStatus.CREATED).ifPresent(order -> {
+                order.setStatus(OrderStatus.CONFIRMED);
+                order.setUpdatedBy(actorProvider.currentActor());
+                confirmed.add(order.getId());
+            });
+        }
+        log.info("Bulk confirm by {}: {} allowed after @PreFilter, confirmed {}", actorProvider.currentActor(),
+                ids.size(), confirmed);
+        return confirmed;
     }
 
     public OrderResponse get(Long id) {

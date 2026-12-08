@@ -379,7 +379,7 @@ and works the same for both token issuers.
 | Every order has a **region** (`EU`, `US`, `APAC`), set at creation, never changed | 5.1 ✅ |
 | Which regions a caller may see is a **region grant** in order-service's database | 5.1 ✅ |
 | Admins manage grants through an admin API; a change counts on the caller's next request | 5.2 ✅ |
-| Lists and search show only the caller's regions (filtered in the query: paging and totals stay right) | 5.3 |
+| Lists and search show only the caller's regions (filtered in the query: paging and totals stay right) | 5.3 ✅ |
 | A single order outside your regions → **404** (its existence isn't revealed); creating outside → 403 | 5.4 |
 | The customer's name is masked for Readers | 5.5 |
 
@@ -390,7 +390,7 @@ takes effect on the next request, with no new token, and the identity provider s
 larger organisation these entitlements might come from a central entitlement service instead; `DataScopeProvider`
 is the seam where that would plug in.
 
-**Step 5.1: the data model** (nothing is enforced yet: every caller still sees every region)
+**Step 5.1: the data model** (5.1 itself enforces nothing; filtering starts in 5.3)
 
 - **Orders:** `region` is required when creating (`"region": "EU"`; missing → 400 with `errors.region`), shown in
   every response and in search results, and can't be changed (the PUT body has no region). Orders that existed
@@ -443,6 +443,44 @@ is the seam where that would plug in.
   `entraPennId`, `entraBatchId` = `entra:<oid>`); the Entra collection's folder *Admin – region grants (as ssop.ada)*
   gives them the same regions as their auth-server namesakes (order-service started with the `entra` profile).
 - Postman: *Security → Admin – region grants (as ada)*, run after the other folders; it ends by restoring paige to `[US]`.
+
+**Step 5.3: lists and search show only your regions**
+
+- `GET /api/v1/orders` and `GET /api/v1/orders/search` return only orders in the caller's regions. The regions are a
+  **condition in the SQL** (`o.region in (:regions)`): a Spring Data JPA `Specification` for the list
+  (`OrderSpecifications`, combined with the optional status), the same condition in the search's JPQL, in both its
+  data and count query. So `totalElements` / `totalMatches` and paging count only what the caller may see, and no
+  other region's row is ever loaded.
+- ADMIN: all regions. No grants: **200 with an empty list** (you may call the endpoint, you just see nothing; no query
+  is run, since `IN ()` is invalid SQL).
+- The regions come from `DataScopeProvider` (one small lookup), never from the request. (A subquery on the grant
+  table would save that lookup but tie the order query to where grants are stored, bypassing the seam for an
+  external entitlement service.)
+- With `SPRING_PROFILES_ACTIVE=auth-server,debug`: `DEBUG ... Listing orders for paige within regions=[US]`.
+
+**Method security for data access: which annotation when** (all four from `@EnableMethodSecurity`)
+
+| Annotation | Runs | Use it for | Avoid it for | Here |
+|---|---|---|---|---|
+| `@PreAuthorize` | before the method | allow/deny the whole call from arguments: role, ownership, region of the target | anything that needs the result | ownership (`@orderAccess.isCreator`), admin API |
+| `@PostAuthorize` | after the method | allow/deny based on the returned object (`returnObject`) | side-effecting methods: the work is already done when it denies | step 5.4: a single order outside your regions |
+| `@PreFilter` | before the method | remove elements of a collection **argument** the caller may not touch | when dropping must be visible: it's silent, so report what was done | `POST /api/v1/orders/bulk-confirm` |
+| `@PostFilter` | after the method | remove elements of a returned **collection**: small, bounded lists, a last safety net | **lists and paging**: rows are loaded first, totals and page sizes are wrong, the expression runs per element, no `Page` support | `GET /api/v1/orders/recent` |
+
+*Main data filtering belongs in the query* (Specification / `WHERE`), not in `@PostFilter`. The demonstrations show why:
+
+- `GET /api/v1/orders/recent` (**`@PostFilter`**): loads the 10 newest orders of all regions, then removes those
+  outside your regions. If the 10 newest are all APAC, paige gets **none**, even though she has US orders: "the
+  visible part of the newest 10" is not "my 10 newest". And the filter expression runs (a grant lookup) per element.
+- `POST /api/v1/orders/bulk-confirm` with `[ids]` (**`@PreFilter`**): before the method runs, Spring Security removes
+  every id the caller may not change (`@orderAccess.canChange`: in their regions, and their own unless ADMIN); the
+  remaining CREATED orders are confirmed. Silent by nature, so the response reports it:
+  `{"requested": 3, "confirmed": [101]}`. URL rule as for creating (WRITER + `orders.write`).
+
+**Interview points:** "Roles stop you calling an endpoint; data-level access decides which rows. Filter in the query,
+so paging and counts are right and nothing leaks into memory. `@PostFilter` is for small lists or as a safety net,
+`@PreFilter` for incoming collections, and both run per element. Return 200 with an empty list when the caller has
+no data, not 403: they may use the endpoint." Tests: `RegionFilteringIntegrationTest`.
 
 ## Logging
 

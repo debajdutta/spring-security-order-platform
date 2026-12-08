@@ -121,6 +121,7 @@ and the auth-server in `auth-server/`.
 | `v0.4.0-phase4` | Phase 4 complete: final READMEs and cleanup. **The version to check out to try phase 4** | Everything above, in one version | [wrap-up](https://github.com/debajdutta/spring-security-order-platform/compare/phase4-step5...v0.4.0-phase4) |
 | `phase5-step1` | Data model for data-level access: every order has a `region` (required on create, immutable); region grants per caller in order-service's table `region_grant` (seeded for paige, penn, order-batch); `GET /api/v1/me` shows identity, roles and regions. Nothing enforced yet | `GET /api/v1/me` as paige → `regions: ["US"]`; create without `region` → 400 | [step 5.1](https://github.com/debajdutta/spring-security-order-platform/compare/v0.4.0-phase4...phase5-step1) |
 | `phase5-step2` | Admin API for region grants (`/api/v1/admin/region-grants`, ADMIN + `orders.write`, `@PreAuthorize` again in the service): view, replace, remove; a change counts on the caller's next request; audit line per change; Terraform puts the Entra users' identities into the generated Postman environment so an admin can grant them regions | Postman *Admin – region grants (as ada)*, then paige's *Who am I* with the same token | [step 5.2](https://github.com/debajdutta/spring-security-order-platform/compare/phase5-step1...phase5-step2) |
+| `phase5-step3` | Lists and search show only the caller's regions: a condition in the query (Spring Data JPA `Specification`, and in the search's JPQL), so paging and totals count only visible orders; no grants → empty list. Demonstrations of `@PostFilter` (`GET /orders/recent`) and `@PreFilter` (`POST /orders/bulk-confirm`) with their limits; README: which method-security annotation when | paige's list: only US orders (Postman checks each); `/recent` and `bulk-confirm` in Postman | [step 5.3](https://github.com/debajdutta/spring-security-order-platform/compare/phase5-step2...phase5-step3) |
 
 Notes for older tags:
 - **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
@@ -147,7 +148,8 @@ Notes for older tags:
 - [ ] **Phase 5: Data-level access** *(in progress)*: which records and fields a caller may see (OWASP API1/API3), with Spring Security; region grants in order-service's database, roles from the token
   - [x] Step 5.1: data model: order `region`, region grants, `GET /api/v1/me`
   - [x] Step 5.2: admin API for region grants (changes count on the next request, audit log)
-  - [ ] List and search filtered in the query; out-of-scope single orders → 404; field masking; wrap-up
+  - [x] Step 5.3: lists and search filtered in the query (Specification); `@PreFilter` / `@PostFilter` demonstrations
+  - [ ] Out-of-scope single orders → 404 (`@PostAuthorize`); field masking (DTOs); access-matrix test; wrap-up
 - [ ] *Side track (planned): business rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer
 - [ ] auth-server persistence: users, clients and authorizations in a database; a persistent signing key
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)

@@ -195,7 +195,8 @@
                     "v1",
                     "orders"
                   ]
-                }
+                },
+                "description": " Phase 5: only orders in paige's regions (US), filtered in the query; totalElements counts only those."
               },
               "event": [
                 {
@@ -203,7 +204,8 @@
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                      "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"only US orders (data-level access)\", () => pm.response.json().content.forEach(o => pm.expect(o.region).to.eql(\"US\")));"
                     ]
                   }
                 }
@@ -274,6 +276,38 @@
                   }
                 }
               ]
+            },
+            {
+              "name": "Recent orders (@PostFilter) -> only US",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"only US\", () => pm.response.json().forEach(o => pm.expect(o.region).to.eql(\"US\")));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/recent",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "recent"
+                  ]
+                },
+                "description": "@PostFilter demonstration: the 10 newest orders of all regions are loaded, then those outside paige's regions are removed. Often fewer than 10, sometimes none: filtering after loading, see README."
+              }
             }
           ]
         },
@@ -657,6 +691,84 @@
               ]
             },
             {
+              "name": "penn bulk-confirms his and ada's order (@PreFilter) -> only his",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"only penn's order confirmed\", () => { const b = pm.response.json(); pm.expect(b.requested).to.eql(2); pm.expect(b.confirmed).to.eql([Number(pm.collectionVariables.get(\"pennOrderId\"))]); });"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/bulk-confirm",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "bulk-confirm"
+                  ]
+                },
+                "description": "@PreFilter demonstration: ada's order is removed from the list before the method runs (not penn's). The response reports what was done: requested 2, confirmed [penn's id].",
+                "body": {
+                  "mode": "raw",
+                  "raw": "[{{pennOrderId}}, {{adaOrderId}}]"
+                }
+              }
+            },
+            {
+              "name": "penn lists only EU orders",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"only EU\", () => pm.response.json().content.forEach(o => pm.expect(o.region).to.eql(\"EU\")));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders?size=20",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ],
+                  "query": [
+                    {
+                      "key": "size",
+                      "value": "20"
+                    }
+                  ]
+                },
+                "description": "Data-level access: only penn's regions (EU)."
+              }
+            },
+            {
               "name": "penn changes status of his own order -> 200",
               "request": {
                 "method": "PATCH",
@@ -800,10 +912,10 @@
                     "penn"
                   ]
                 },
-                "description": "Only an ADMIN may change grants, also their own.",
+                "description": "Only an ADMIN may change grants, also their own. The body is penn's current set ([\"EU\"]) on purpose: if this ever ran with the wrong token (e.g. ada's), nothing would change.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"regions\": [\n    \"EU\",\n    \"US\",\n    \"APAC\"\n  ]\n}"
+                  "raw": "{\n  \"regions\": [\n    \"EU\"\n  ]\n}"
                 }
               }
             }

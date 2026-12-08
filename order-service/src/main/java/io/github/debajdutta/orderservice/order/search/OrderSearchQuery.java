@@ -33,8 +33,17 @@ class OrderSearchQuery {
     private EntityManager entityManager;
 
     public OrderSearchResult search(OrderSearchCriteria c) {
+        if (c.regions() != null && c.regions().isEmpty()) {
+            return new OrderSearchResult(List.of(), 0);   // the caller may see no region: nothing to query
+        }
         StringBuilder where = new StringBuilder(" where 1 = 1");
         Map<String, Object> params = new LinkedHashMap<>();
+
+        // Data-level access: only the caller's regions. In the where clause, so the data AND the count query use it
+        if (c.regions() != null) {
+            where.append(" and o.region in :regions");
+            params.put("regions", c.regions());
+        }
 
         if (c.customerContains() != null) {
             where.append(" and lower(o.customerName) like :customer escape '" + LIKE_ESCAPE + "'");

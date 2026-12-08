@@ -77,7 +77,7 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  *   /error                               public, so a real error status is not hidden behind a 401
  *   /actuator/**                         role ADMIN (operations, not part of the orders API: no scope)
  *   GET            /api/{v}/orders/**    scope orders.read  + role READER   (list, get one, search)
- *   POST           /api/{v}/orders       scope orders.write + role WRITER   (create)
+ *   POST           /api/{v}/orders       scope orders.write + role WRITER   (create; also /bulk-confirm)
  *   PUT, PATCH     /api/{v}/orders/**    scope orders.write + role WRITER   (replace, change status; only own orders, see below)
  *   DELETE         /api/{v}/orders/**    scope orders.write + role ADMIN
  *   GET            /api/{v}/me           any valid token (who am I, which regions may I see)
@@ -119,7 +119,7 @@ public class SecurityConfig {
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/actuator/**").hasRole(ADMIN)
                         .requestMatchers(HttpMethod.GET, "/api/*/orders", "/api/*/orders/**").access(read)
-                        .requestMatchers(HttpMethod.POST, "/api/*/orders").access(write)
+                        .requestMatchers(HttpMethod.POST, "/api/*/orders", "/api/*/orders/bulk-confirm").access(write)
                         .requestMatchers(HttpMethod.PUT, "/api/*/orders/**").access(write)
                         .requestMatchers(HttpMethod.PATCH, "/api/*/orders/**").access(write)
                         .requestMatchers(HttpMethod.DELETE, "/api/*/orders/**").access(delete)

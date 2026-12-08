@@ -1,5 +1,7 @@
 package io.github.debajdutta.orderservice.order.search;
 
+import io.github.debajdutta.orderservice.security.DataScope;
+import io.github.debajdutta.orderservice.security.DataScopeProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -18,9 +20,12 @@ class OrderSearchService {
     private final OrderSearchRequestMapper requestMapper;
     private final OrderSearchQuery query;
     private final OrderSearchResponseMapper responseMapper;
+    private final DataScopeProvider dataScope;
 
     public OrderSearchResponse search(OrderSearchRequest request) {
-        OrderSearchCriteria criteria = requestMapper.toCriteria(request);   // 1. take & map (400 if invalid)
+        DataScope scope = dataScope.current();
+        OrderSearchCriteria criteria = requestMapper.toCriteria(request)    // 1. take & map (400 if invalid)
+                .withRegions(scope.unrestricted() ? null : scope.regions());  //    + the caller's regions, never from the request
         OrderSearchResult result = query.search(criteria);                  // 2. the slice's own query
         log.debug("Order search {} -> {} of {} matches", criteria, result.orders().size(), result.totalMatches());
         return responseMapper.toResponse(result, criteria);                 // 3. map to response
