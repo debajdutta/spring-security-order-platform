@@ -380,7 +380,7 @@ and works the same for both token issuers.
 | Which regions a caller may see is a **region grant** in order-service's database | 5.1 ✅ |
 | Admins manage grants through an admin API; a change counts on the caller's next request | 5.2 ✅ |
 | Lists and search show only the caller's regions (filtered in the query: paging and totals stay right) | 5.3 ✅ |
-| A single order outside your regions → **404** (its existence isn't revealed); creating outside → 403 | 5.4 |
+| A single order outside your regions → **404** (its existence isn't revealed); creating outside → 403 | 5.4 ✅ |
 | The customer's name is masked for Readers | 5.5 |
 
 **Why grants live in the database, not the token.** The token says who you are and your coarse role (READER,
@@ -481,6 +481,29 @@ is the seam where that would plug in.
 so paging and counts are right and nothing leaks into memory. `@PostFilter` is for small lists or as a safety net,
 `@PreFilter` for incoming collections, and both run per element. Return 200 with an empty list when the caller has
 no data, not 403: they may use the endpoint." Tests: `RegionFilteringIntegrationTest`.
+
+**Step 5.4: single orders (closing BOLA, OWASP API1)**
+
+| Request | In your regions | Outside your regions |
+|---|---|---|
+| `GET /orders/{id}` | 200 | **404**, same body as an id that doesn't exist |
+| `PUT` / `PATCH /orders/{id}` | your own (or ADMIN) → 200; someone else's → 403 | **404** |
+| `POST /orders` with `"region"` | 201 | **403** (the region is your own input: nothing is hidden) |
+
+- **Why 404, not 403:** a 403 confirms the order exists, so trying ids would map out other regions' orders. Inside
+  your regions the order is visible anyway, so the ownership 403 reveals nothing.
+- **How:** `GET` uses **`@PostAuthorize`** on the returned order (`@dataScope.current().allows(returnObject.region())`),
+  the textbook case: read-only, nothing has happened when it denies. Changes use **`@PreAuthorize`**
+  (`@orderAccess.inScope(#id) and (hasRole('ADMIN') or @orderAccess.isCreator(#id, authentication))`), checked before
+  anything changes. Both carry **`@HandleAuthorizationDenied(handlerClass = OrderAccessDeniedHandler.class)`**, which
+  turns a denial into 404 (out of region) or 403 (in region, not allowed). Creating:
+  `@PreAuthorize("@dataScope.current().allows(#req.region())")`.
+- **Log**, for every out-of-scope attempt (typical of probing ids):
+  `WARN ... Out-of-scope access: user=penn get order 102 (region US, allowed regions=[EU]) -> 404`.
+- Postman: *ada – setup* also creates a US order (`adaUsOrderId`); *penn* gets 404 on reading and changing it and 403
+  on creating in US; *ada* deletes it at the end. Entra users need their grants first (5.2's Entra admin folder).
+- Tests: `SingleOrderAccessIntegrationTest` (404 body identical to a missing id, ownership 403 inside, ADMIN
+  everywhere, no grants → 404, create outside → 403). Tests written before regions now give their callers an EU grant.
 
 ## Logging
 

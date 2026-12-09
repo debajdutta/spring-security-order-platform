@@ -12,14 +12,17 @@ import io.github.debajdutta.orderservice.order.repository.OrderRepository;
 import io.github.debajdutta.orderservice.order.repository.OrderSpecifications;
 import io.github.debajdutta.orderservice.security.DataScope;
 import io.github.debajdutta.orderservice.security.DataScopeProvider;
+import io.github.debajdutta.orderservice.security.OrderAccessDeniedHandler;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.access.prepost.PostAuthorize;
 import org.springframework.security.access.prepost.PostFilter;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.access.prepost.PreFilter;
+import org.springframework.security.authorization.method.HandleAuthorizationDenied;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,6 +52,13 @@ public class OrderService {
     private final OrderRepository repository;
     private final CurrentActorProvider actorProvider;
     private final DataScopeProvider dataScope;
+
+    /**
+     * Changing an order: in the caller's regions (else 404), and theirs unless ADMIN (else 403).
+     * Both {@code @orderAccess} checks are true for an id that doesn't exist, so the method runs and answers 404.
+     */
+    static final String IN_SCOPE_AND_OWN = "@orderAccess.inScope(#id) and "
+            + "(hasRole('ADMIN') or @orderAccess.isCreator(#id, authentication))";
 
     /**
      * One page of the orders the caller may see: the optional status and the caller's regions are conditions in the
@@ -111,11 +121,20 @@ public class OrderService {
         return confirmed;
     }
 
+    /**
+     * One order, if it is in the caller's regions. {@link PostAuthorize @PostAuthorize} checks the returned order
+     * (read-only, so nothing has happened when it denies); outside the caller's regions the answer is 404, exactly
+     * as for an id that doesn't exist ({@link OrderAccessDeniedHandler}).
+     */
+    @PostAuthorize("@dataScope.current().allows(returnObject.region())")
+    @HandleAuthorizationDenied(handlerClass = OrderAccessDeniedHandler.class)
     public OrderResponse get(Long id) {
         return OrderResponse.from(findOrThrow(id));
     }
 
+    /** Only in one of the caller's regions; otherwise 403 (the region is the caller's own input: nothing is hidden). */
     @Transactional
+    @PreAuthorize("@dataScope.current().allows(#req.region())")
     public OrderResponse create(CreateOrderRequest req) {
         Order order = Order.create(req.customerName(), req.product(), req.quantity(), req.unitPrice(), req.region(),
                 actorProvider.currentActor());
@@ -125,7 +144,8 @@ public class OrderService {
     }
 
     @Transactional
-    @PreAuthorize("hasRole('ADMIN') or @orderAccess.isCreator(#id, authentication)")
+    @PreAuthorize(IN_SCOPE_AND_OWN)
+    @HandleAuthorizationDenied(handlerClass = OrderAccessDeniedHandler.class)
     public OrderResponse replace(Long id, UpdateOrderRequest req) {
         Order order = findOrThrow(id);
         if (order.getStatus() != OrderStatus.CREATED) {
@@ -145,7 +165,10 @@ public class OrderService {
     /**
      * Changes the order's status if the transition is allowed.
      *
-     * <p>How the {@code @PreAuthorize} expression works (same rule as on {@code replace(...)}):
+     * <p>Rule ({@link #IN_SCOPE_AND_OWN}, same on {@code replace(...)}): the order is in the caller's regions, and it's
+     * theirs or they're an ADMIN. Outside their regions → 404, not theirs → 403 ({@link OrderAccessDeniedHandler}).
+     *
+     * <p>How the {@code @PreAuthorize} expression works:
      * it is a SpEL expression, evaluated at runtime by the method-security proxy before this method
      * runs. Names are resolved against Spring Security's root object,
      * {@link org.springframework.security.access.expression.method.MethodSecurityExpressionRoot}
@@ -175,7 +198,8 @@ public class OrderService {
      * }</pre>
      */
     @Transactional
-    @PreAuthorize("hasRole('ADMIN') or @orderAccess.isCreator(#id, authentication)")
+    @PreAuthorize(IN_SCOPE_AND_OWN)
+    @HandleAuthorizationDenied(handlerClass = OrderAccessDeniedHandler.class)
     public OrderResponse changeStatus(Long id, OrderStatus target) {
         Order order = findOrThrow(id);
         OrderStatus current = order.getStatus();

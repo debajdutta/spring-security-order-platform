@@ -548,6 +548,46 @@
                   }
                 }
               ]
+            },
+            {
+              "name": "ada creates a US order (adaUsOrderId)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                      "if (pm.response.code === 201) { pm.collectionVariables.set(\"adaUsOrderId\", pm.response.json().id); }"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "description": "An order outside penn's region (EU), for the 404 checks.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerName\": \"US Customer\",\n  \"product\": \"Desk Lamp\",\n  \"quantity\": 1,\n  \"unitPrice\": 25.0,\n  \"region\": \"US\"\n}"
+                }
+              }
             }
           ]
         },
@@ -847,6 +887,117 @@
                   }
                 }
               ]
+            },
+            {
+              "name": "penn cannot see the US order -> 404",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 404\", () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{adaUsOrderId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{adaUsOrderId}}"
+                  ]
+                },
+                "description": "Outside penn's regions: answered like a missing order (404), so its existence isn't revealed. Log: WARN Out-of-scope access ... -> 404."
+              }
+            },
+            {
+              "name": "penn cannot change the US order -> 404",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 404\", () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{adaUsOrderId}}/status",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{adaUsOrderId}}",
+                    "status"
+                  ]
+                },
+                "description": "Same for changes: 404, not 403.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"CONFIRMED\"\n}"
+                }
+              }
+            },
+            {
+              "name": "penn cannot create in US -> 403",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 403\", () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "description": "The region is penn's own input, so nothing is hidden: 403.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerName\": \"US Customer\",\n  \"product\": \"Desk Lamp\",\n  \"quantity\": 1,\n  \"unitPrice\": 25.0,\n  \"region\": \"US\"\n}"
+                }
+              }
             },
             {
               "name": "penn cannot delete -> 403",
@@ -1436,6 +1587,37 @@
                   }
                 }
               ]
+            },
+            {
+              "name": "ada deletes the US order -> 204 (cleanup)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 204\", () => pm.response.to.have.status(204));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{adaUsOrderId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{adaUsOrderId}}"
+                  ]
+                },
+                "description": "Cleanup."
+              }
             }
           ]
         },

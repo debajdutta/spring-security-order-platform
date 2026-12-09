@@ -34,6 +34,15 @@ public class OrderAccess {
     }
 
     /**
+     * Is the order in one of the caller's regions? Also true when the order doesn't exist, so the service can answer
+     * 404 as for any missing id.
+     */
+    @Transactional(readOnly = true)
+    public boolean inScope(Long orderId) {
+        return repository.findById(orderId).map(order -> dataScope.current().allows(order.getRegion())).orElse(true);
+    }
+
+    /**
      * May the caller change this order? It exists, it's in one of the caller's regions, and it's theirs (or they're
      * an ADMIN). Used by {@code @PreFilter} on bulk confirm: orders for which this is false are dropped from the
      * request. Unlike {@link #isCreator}, a missing order is false (there is nothing to change).

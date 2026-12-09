@@ -63,6 +63,7 @@ class OrderSecurityIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired OrderRepository orders;
+    @Autowired RegionGrantRepository grants;
 
     /** Replaces the decoders that would fetch the issuer's keys; only the invalid-token test uses it. */
     @MockitoBean IssuerJwtDecoders decoders;
@@ -73,6 +74,11 @@ class OrderSecurityIntegrationTest {
     @BeforeEach
     void setUp() {
         orders.deleteAll();
+        // Data-level access (phase 5): every order here is EU, so the callers get an EU grant (ADMIN needs none)
+        grants.deleteAll();
+        for (String principal : List.of("paige", "penn", "order-batch")) {
+            grants.save(RegionGrant.of(principal, Region.EU, "test"));
+        }
         pennsOrder = orders.save(Order.create("C1", "Mouse", 1, new BigDecimal("5.00"), Region.EU, "penn")).getId();
         adasOrder = orders.save(Order.create("C2", "Lamp", 1, new BigDecimal("20.00"), Region.EU, "ada")).getId();
     }

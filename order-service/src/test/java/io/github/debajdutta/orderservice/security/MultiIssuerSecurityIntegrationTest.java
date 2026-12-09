@@ -76,11 +76,18 @@ class MultiIssuerSecurityIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired OrderRepository orders;
+    @Autowired RegionGrantRepository grants;
     @MockitoBean IssuerJwtDecoders decoders;
 
     @BeforeEach
     void setUp() {
         orders.deleteAll();
+        // Data-level access (phase 5): every order here is EU; grants for the callers of both issuers
+        grants.deleteAll();
+        for (String principal : List.of("paige", "penn", "order-batch", "entra:penn", "entra:" + PAIGE_OID,
+                "entra:00000000-0000-0000-0000-0000000000b2")) {
+            grants.save(RegionGrant.of(principal, Region.EU, "test"));
+        }
     }
 
     // ---------- Both issuers, one service ----------

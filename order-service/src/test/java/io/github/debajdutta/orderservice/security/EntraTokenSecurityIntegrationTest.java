@@ -79,6 +79,7 @@ class EntraTokenSecurityIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired OrderRepository orders;
+    @Autowired RegionGrantRepository grants;
     @MockitoBean IssuerJwtDecoders decoders;
 
     private long pennsOrder;
@@ -87,6 +88,11 @@ class EntraTokenSecurityIntegrationTest {
     @BeforeEach
     void setUp() {
         orders.deleteAll();
+        // Data-level access (phase 5): every order here is EU, so the Entra callers get an EU grant (ADMIN needs none)
+        grants.deleteAll();
+        for (String oid : List.of(PAIGE, PENN, BATCH_SERVICE_PRINCIPAL)) {
+            grants.save(RegionGrant.of("entra:" + oid, Region.EU, "test"));
+        }
         // Orders created with Entra tokens are recorded under "entra:" + the creator's oid
         pennsOrder = orders.save(Order.create("C1", "Mouse", 1, new BigDecimal("5.00"), Region.EU, "entra:" + PENN)).getId();
         adasOrder = orders.save(Order.create("C2", "Lamp", 1, new BigDecimal("20.00"), Region.EU, "entra:" + ADA)).getId();
