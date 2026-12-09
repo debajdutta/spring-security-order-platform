@@ -382,6 +382,27 @@ and works the same for both token issuers.
 | Lists and search show only the caller's regions (filtered in the query: paging and totals stay right) | 5.3 ✅ |
 | A single order outside your regions → **404** (its existence isn't revealed); creating outside → 403 | 5.4 ✅ |
 | The customer's name is masked for Readers | 5.5 ✅ |
+| One table-driven test proves every rule for every kind of caller (the access matrix below) | 5.6 ✅ |
+
+**Who can do what (the access matrix).** Verified row by row by `AccessMatrixIntegrationTest` (step 5.6). Orders
+used: penn's EU order, ada's EU order, the Entra user's EU order, one US order.
+
+| Caller | Role | Regions | List, search | Get one order | Create | Change status / replace | Delete | Region grants API |
+|---|---|---|---|---|---|---|---|---|
+| paige | READER | US | US only, name masked | US 200; EU **404** | 403 | 403 | 403 | 403 |
+| penn | WRITER | EU | EU only, full name | EU 200; US **404** | EU 201; US 403 | own 200; others' in EU 403; US **404** | 403 | 403 |
+| `entra:<oid>` | WRITER (Entra) | EU | EU only, full name | EU 200; US **404** | EU 201; US 403 | own 200; penn's 403 | 403 | 403 |
+| ada | ADMIN | all (no grants needed) | all, full name | 200 | any region 201 | any order 200 | 204 | 200 |
+| order-batch | READER (application, read scope) | EU, US, APAC | all granted, name masked | 200 | 403 | 403 | 403 | 403 |
+| noah | none | none | 403 | 403 (even for an unknown id) | 403 | 403 | 403 | 403 |
+
+How to read it:
+- **403** means "you may not do this kind of thing" (role or scope, or a record you can see but don't own).
+- **404** means "this record doesn't exist for you": outside your regions it answers exactly like an unknown id.
+- The endpoint check comes first: noah gets 403 even for an id that doesn't exist, so nothing is revealed.
+- Bulk confirm keeps only the ids you may change (penn sends his, ada's and the US order: only his is confirmed).
+- The Entra user follows the same rules as penn: the data rules use the caller's name, roles and grants, never the
+  token issuer.
 
 **Why grants live in the database, not the token.** The token says who you are and your coarse role (READER,
 WRITER, ADMIN; ADMIN short-circuits to all regions). Which regions you may see is a business entitlement that
