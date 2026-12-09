@@ -19,7 +19,10 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** {@link AccessLogFilter}: one line per request with caller, client app, rights and status; never the token. */
 @SpringBootTest
@@ -98,6 +101,20 @@ class AccessLogTest {
 
         assertThat(output.getAll().lines()).noneMatch(line -> line.startsWith("FORGED-LINE"));
         assertThat(output).contains("user=paige_FORGED-LINE");
+    }
+
+    @Test
+    void requestRejectedByTheFirewallIsLoggedAndAnswered400(CapturedOutput output) throws Exception {
+        // e.g. an empty path variable in a client: /api/v1/orders//status. The firewall rejects it before the
+        // security filter chain, so without a RequestRejectedHandler it would leave no log line at all
+        mvc.perform(patch("/api/v1/orders/1/status").with(request -> {
+                    request.setRequestURI("/api/v1/orders//status");
+                    return request;
+                }))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        assertThat(output).contains("PATCH /api/v1/orders//status -> 400 rejected by the request firewall");
     }
 
     @Test

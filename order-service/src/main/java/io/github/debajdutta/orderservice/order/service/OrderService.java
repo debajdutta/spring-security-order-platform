@@ -9,23 +9,43 @@ import io.github.debajdutta.orderservice.order.dto.OrderDtos.CreateOrderRequest;
 import io.github.debajdutta.orderservice.order.dto.OrderDtos.OrderResponse;
 import io.github.debajdutta.orderservice.order.dto.OrderDtos.UpdateOrderRequest;
 import io.github.debajdutta.orderservice.order.repository.OrderRepository;
+import io.github.debajdutta.orderservice.order.repository.OrderSpecifications;
+import io.github.debajdutta.orderservice.security.DataScope;
+import io.github.debajdutta.orderservice.security.DataScopeProvider;
+import io.github.debajdutta.orderservice.security.MaskingPolicy;
+import io.github.debajdutta.orderservice.security.OrderAccessDeniedHandler;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.access.prepost.PostAuthorize;
+import org.springframework.security.access.prepost.PostFilter;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.access.prepost.PreFilter;
+import org.springframework.security.authorization.method.HandleAuthorizationDenied;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Business logic for orders. Controllers stay thin; transactions and rules live here.
  *
- * Access is checked at two levels:
- *   - URL rules in security/SecurityConfig: which role may call which endpoint at all.
+ * Access is checked at four levels:
+ *   - URL rules in security/SecurityConfig: which role (and app scope) may call which endpoint at all.
  *   - {@link org.springframework.security.access.prepost.PreAuthorize @PreAuthorize} on methods below: rules that need the order's data
  *     ("a WRITER may change only orders they created; an ADMIN may change any").
  *     On the service, not the controller, so they apply whatever calls the method.
- * The ownership check runs before the method body; a denial becomes a 403 (GlobalExceptionHandler).
+ *     The ownership check runs before the method body; a denial becomes a 403 (GlobalExceptionHandler).
+ *   - Data-level access: which orders the caller may see at all, by region ({@link DataScopeProvider}).
+ *     Lists filter in the query ({@link #list}); a single order outside the caller's regions answers 404, as if it
+ *     didn't exist ({@link #get} with {@link PostAuthorize @PostAuthorize}, changes with {@code @PreAuthorize}, both through
+ *     {@link OrderAccessDeniedHandler}); {@link #recent} and {@link #bulkConfirm} demonstrate
+ *     {@link PostFilter @PostFilter} and {@link PreFilter @PreFilter} and their limits.
+ *   - Field-level access: every response is built by {@link OrderResponseMapper}, which masks the customer's name for
+ *     callers who may not see it ({@link MaskingPolicy}); sorting the list by it is refused for them.
  */
 @Slf4j
 @Service
@@ -35,29 +55,105 @@ public class OrderService {
 
     private final OrderRepository repository;
     private final CurrentActorProvider actorProvider;
+    private final DataScopeProvider dataScope;
+    private final OrderResponseMapper responses;
+    private final MaskingPolicy masking;
 
+    /**
+     * Changing an order: in the caller's regions (else 404), and theirs unless ADMIN (else 403).
+     * Both {@code @orderAccess} checks are true for an id that doesn't exist, so the method runs and answers 404.
+     */
+    static final String IN_SCOPE_AND_OWN = "@orderAccess.inScope(#id) and "
+            + "(hasRole('ADMIN') or @orderAccess.isCreator(#id, authentication))";
+
+    /**
+     * One page of the orders the caller may see: the optional status and the caller's regions are conditions in the
+     * same query ({@link OrderSpecifications}), so paging and {@code totalElements} count only visible orders.
+     * An ADMIN sees all regions; a caller without grants gets an empty page (no query: {@code IN ()} is invalid SQL).
+     */
     public Page<OrderResponse> list(OrderStatus status, Pageable pageable) {
-        Page<Order> page = (status == null)
-                ? repository.findAll(pageable)
-                : repository.findByStatus(status, pageable);
-        return page.map(OrderResponse::from);
+        if (pageable.getSort().getOrderFor("customerName") != null) {
+            masking.checkMayQueryCustomer();   // sorting by a field the caller sees masked would reveal it
+        }
+        DataScope scope = dataScope.current();
+        if (!scope.unrestricted() && scope.regions().isEmpty()) {
+            log.debug("Listing orders for {}: no regions granted, empty page", actorProvider.currentActor());
+            return Page.empty(pageable);
+        }
+        List<Specification<Order>> conditions = new ArrayList<>();
+        if (status != null) {
+            conditions.add(OrderSpecifications.hasStatus(status));
+        }
+        if (!scope.unrestricted()) {
+            conditions.add(OrderSpecifications.inRegions(scope.regions()));
+        }
+        log.debug("Listing orders for {} within {}", actorProvider.currentActor(), scope);
+        return responses.toResponses(repository.findAll(Specification.allOf(conditions), pageable));
     }
 
-    public OrderResponse get(Long id) {
-        return OrderResponse.from(findOrThrow(id));
+    /**
+     * <b>{@link PostFilter @PostFilter} demonstration</b> ({@code GET /api/v1/orders/recent}): loads the 10 newest
+     * orders of ALL regions, then Spring Security removes those outside the caller's regions from the returned list
+     * ({@code filterObject} = each element). Correct, but note the cost, which is why {@link #list} filters in the
+     * query instead: every row is loaded first; the caller gets fewer than 10 (only the visible part of the newest
+     * 10, not "my 10 newest"); the expression runs once per element (here a grant lookup each time); and it can't
+     * work on a {@link org.springframework.data.domain.Page Page}. Fine for a small, bounded list as a last safety net, never as the main data filter.
+     * The list must be mutable: Spring Security removes elements from it.
+     */
+    @PostFilter("@dataScope.current().allows(filterObject.region())")
+    public List<OrderResponse> recent() {
+        return responses.toResponses(repository.findTop10ByOrderByIdDesc());
     }
 
+    /**
+     * <b>{@link PreFilter @PreFilter} demonstration</b> ({@code POST /api/v1/orders/bulk-confirm}): before the
+     * method runs, Spring Security removes from {@code ids} every order the caller may not change
+     * ({@code @orderAccess.canChange}: in their regions, and their own unless ADMIN). Then each remaining CREATED
+     * order is confirmed. Weakness: the removal is silent, so the response must say what was actually done (the
+     * controller reports requested vs confirmed); the expression runs once per element (an order and a grant lookup
+     * each). Returns the confirmed ids.
+     */
     @Transactional
+    @PreFilter("@orderAccess.canChange(filterObject, authentication)")
+    public List<Long> bulkConfirm(List<Long> ids) {
+        List<Long> confirmed = new ArrayList<>();
+        for (Long id : ids) {
+            repository.findById(id).filter(order -> order.getStatus() == OrderStatus.CREATED).ifPresent(order -> {
+                order.setStatus(OrderStatus.CONFIRMED);
+                order.setUpdatedBy(actorProvider.currentActor());
+                confirmed.add(order.getId());
+            });
+        }
+        log.info("Bulk confirm by {}: {} allowed after @PreFilter, confirmed {}", actorProvider.currentActor(),
+                ids.size(), confirmed);
+        return confirmed;
+    }
+
+    /**
+     * One order, if it is in the caller's regions. {@link PostAuthorize @PostAuthorize} checks the returned order
+     * (read-only, so nothing has happened when it denies); outside the caller's regions the answer is 404, exactly
+     * as for an id that doesn't exist ({@link OrderAccessDeniedHandler}).
+     */
+    @PostAuthorize("@dataScope.current().allows(returnObject.region())")
+    @HandleAuthorizationDenied(handlerClass = OrderAccessDeniedHandler.class)
+    public OrderResponse get(Long id) {
+        return responses.toResponse(findOrThrow(id));
+    }
+
+    /** Only in one of the caller's regions; otherwise 403 (the region is the caller's own input: nothing is hidden). */
+    @Transactional
+    @PreAuthorize("@dataScope.current().allows(#req.region())")
     public OrderResponse create(CreateOrderRequest req) {
-        Order order = Order.create(req.customerName(), req.product(), req.quantity(), req.unitPrice(),
+        Order order = Order.create(req.customerName(), req.product(), req.quantity(), req.unitPrice(), req.region(),
                 actorProvider.currentActor());
         Order saved = repository.save(order);
-        log.info("Created order id={} by={}", saved.getId(), saved.getCreatedBy());
-        return OrderResponse.from(saved);
+        log.info("Created order id={} region={} by={}", saved.getId(), saved.getRegion(), saved.getCreatedBy());
+        return responses.toResponse(saved);
     }
 
     @Transactional
-    @PreAuthorize("hasRole('ADMIN') or @orderAccess.isCreator(#id, authentication)")
+    @PreAuthorize(IN_SCOPE_AND_OWN)
+    @HandleAuthorizationDenied(handlerClass = OrderAccessDeniedHandler.class)
     public OrderResponse replace(Long id, UpdateOrderRequest req) {
         Order order = findOrThrow(id);
         if (order.getStatus() != OrderStatus.CREATED) {
@@ -71,13 +167,16 @@ public class OrderService {
         order.setUpdatedBy(actorProvider.currentActor());
         // The entity is managed, so changes would flush at commit anyway; flushing now
         // makes the response carry the incremented version and updatedAt.
-        return OrderResponse.from(repository.saveAndFlush(order));
+        return responses.toResponse(repository.saveAndFlush(order));
     }
 
     /**
      * Changes the order's status if the transition is allowed.
      *
-     * <p>How the {@code @PreAuthorize} expression works (same rule as on {@code replace(...)}):
+     * <p>Rule ({@link #IN_SCOPE_AND_OWN}, same on {@code replace(...)}): the order is in the caller's regions, and it's
+     * theirs or they're an ADMIN. Outside their regions → 404, not theirs → 403 ({@link OrderAccessDeniedHandler}).
+     *
+     * <p>How the {@link PreAuthorize @PreAuthorize} expression works:
      * it is a SpEL expression, evaluated at runtime by the method-security proxy before this method
      * runs. Names are resolved against Spring Security's root object,
      * {@link org.springframework.security.access.expression.method.MethodSecurityExpressionRoot}
@@ -87,7 +186,7 @@ public class OrderService {
      *   <li>{@code hasRole('ADMIN')}: a method on the root object (role hierarchy applies)</li>
      *   <li>{@code authentication}: resolved to the root's
      *       {@link org.springframework.security.access.expression.SecurityExpressionRoot#getAuthentication()},
-     *       the logged-in user from the SecurityContext. A fixed name, not a parameter we declare; no type
+     *       the logged-in user from the {@link org.springframework.security.core.context.SecurityContext SecurityContext}. A fixed name, not a parameter we declare; no type
      *       is visible here because SpEL resolves it at runtime (it is an
      *       {@link org.springframework.security.core.Authentication})</li>
      *   <li>{@code #id}: this method's parameter {@code id}</li>
@@ -107,7 +206,8 @@ public class OrderService {
      * }</pre>
      */
     @Transactional
-    @PreAuthorize("hasRole('ADMIN') or @orderAccess.isCreator(#id, authentication)")
+    @PreAuthorize(IN_SCOPE_AND_OWN)
+    @HandleAuthorizationDenied(handlerClass = OrderAccessDeniedHandler.class)
     public OrderResponse changeStatus(Long id, OrderStatus target) {
         Order order = findOrThrow(id);
         OrderStatus current = order.getStatus();
@@ -119,7 +219,7 @@ public class OrderService {
         order.setStatus(target);
         order.setUpdatedBy(actorProvider.currentActor());
         log.info("Order id={} status {} -> {}", id, current, target);
-        return OrderResponse.from(repository.saveAndFlush(order));
+        return responses.toResponse(repository.saveAndFlush(order));
     }
 
     @Transactional

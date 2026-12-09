@@ -7,7 +7,7 @@
   "item": [
     {
       "name": "Security",
-      "description": "Each user's allowed and forbidden calls, with real tokens from the auth-server. Subfolders top to bottom; each has its own OAuth 2.0 token (sign in as that user). Switching user: http://localhost:9000/logout first.",
+      "description": "Each user's allowed and forbidden calls, with real tokens from the auth-server. Subfolders top to bottom; each has its own OAuth 2.0 token (sign in as that user). Switching user: http://localhost:9000/logout first. Order matters: 'ada - setup' saves adaOrderId and 'penn' saves pennOrderId; the last folder 'ada' deletes both. After a re-import run 'ada - setup' first (else 400); after 'ada', run 'ada - setup' again before 'penn' (else 404).",
       "item": [
         {
           "name": "401 - no token",
@@ -151,6 +151,36 @@
           },
           "item": [
             {
+              "name": "Who am I (GET /me)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "me"
+                  ]
+                },
+                "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+              }
+            },
+            {
               "name": "paige (READER) can list",
               "request": {
                 "method": "GET",
@@ -165,7 +195,8 @@
                     "v1",
                     "orders"
                   ]
-                }
+                },
+                "description": " Phase 5: only orders in paige's regions (US), filtered in the query; totalElements counts only those."
               },
               "event": [
                 {
@@ -173,7 +204,9 @@
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                      "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"only US orders (data-level access)\", () => pm.response.json().content.forEach(o => pm.expect(o.region).to.eql(\"US\")));",
+                      "pm.test(\"customer names masked (Reader)\", () => pm.response.json().content.forEach(o => pm.expect(o.customerName).to.include(\"***\")));"
                     ]
                   }
                 }
@@ -202,7 +235,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"US\"\n}"
                 }
               },
               "event": [
@@ -244,6 +277,75 @@
                   }
                 }
               ]
+            },
+            {
+              "name": "Recent orders (@PostFilter) -> only US",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"only US\", () => pm.response.json().forEach(o => pm.expect(o.region).to.eql(\"US\")));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/recent",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "recent"
+                  ]
+                },
+                "description": "@PostFilter demonstration: the 10 newest orders of all regions are loaded, then those outside paige's regions are removed. Often fewer than 10, sometimes none: filtering after loading, see README."
+              }
+            },
+            {
+              "name": "paige cannot search by customer -> 403",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 403\", () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/search?customer=a",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "search"
+                  ],
+                  "query": [
+                    {
+                      "key": "customer",
+                      "value": "a"
+                    }
+                  ]
+                },
+                "description": "paige sees customer names masked; filtering (or sorting) by them would reveal them, so it's refused. Log: WARN Reader paige tried to filter or sort by customer -> 403."
+              }
             }
           ]
         },
@@ -316,6 +418,36 @@
             ]
           },
           "item": [
+            {
+              "name": "Who am I (GET /me)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "me"
+                  ]
+                },
+                "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+              }
+            },
             {
               "name": "noah (no role) -> 403",
               "request": {
@@ -439,7 +571,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"EU\"\n}"
                 }
               },
               "event": [
@@ -454,6 +586,46 @@
                   }
                 }
               ]
+            },
+            {
+              "name": "ada creates a US order (adaUsOrderId)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                      "if (pm.response.code === 201) { pm.collectionVariables.set(\"adaUsOrderId\", pm.response.json().id); }"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "description": "An order outside penn's region (EU), for the 404 checks.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerName\": \"US Customer\",\n  \"product\": \"Desk Lamp\",\n  \"quantity\": 1,\n  \"unitPrice\": 25.0,\n  \"region\": \"US\"\n}"
+                }
+              }
             }
           ]
         },
@@ -527,6 +699,36 @@
           },
           "item": [
             {
+              "name": "Who am I (GET /me)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "me"
+                  ]
+                },
+                "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+              }
+            },
+            {
               "name": "penn (WRITER) creates an order (pennOrderId)",
               "request": {
                 "method": "POST",
@@ -549,7 +751,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"EU\"\n}"
                 }
               },
               "event": [
@@ -565,6 +767,84 @@
                   }
                 }
               ]
+            },
+            {
+              "name": "penn bulk-confirms his and ada's order (@PreFilter) -> only his",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"only penn's order confirmed\", () => { const b = pm.response.json(); pm.expect(b.requested).to.eql(2); pm.expect(b.confirmed).to.eql([Number(pm.collectionVariables.get(\"pennOrderId\"))]); });"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/bulk-confirm",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "bulk-confirm"
+                  ]
+                },
+                "description": "@PreFilter demonstration: ada's order is removed from the list before the method runs (not penn's). The response reports what was done: requested 2, confirmed [penn's id].",
+                "body": {
+                  "mode": "raw",
+                  "raw": "[{{pennOrderId}}, {{adaOrderId}}]"
+                }
+              }
+            },
+            {
+              "name": "penn lists only EU orders",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"only EU\", () => pm.response.json().content.forEach(o => pm.expect(o.region).to.eql(\"EU\")));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders?size=20",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ],
+                  "query": [
+                    {
+                      "key": "size",
+                      "value": "20"
+                    }
+                  ]
+                },
+                "description": "Data-level access: only penn's regions (EU)."
+              }
             },
             {
               "name": "penn changes status of his own order -> 200",
@@ -647,6 +927,117 @@
               ]
             },
             {
+              "name": "penn cannot see the US order -> 404",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 404\", () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{adaUsOrderId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{adaUsOrderId}}"
+                  ]
+                },
+                "description": "Outside penn's regions: answered like a missing order (404), so its existence isn't revealed. Log: WARN Out-of-scope access ... -> 404."
+              }
+            },
+            {
+              "name": "penn cannot change the US order -> 404",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 404\", () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{adaUsOrderId}}/status",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{adaUsOrderId}}",
+                    "status"
+                  ]
+                },
+                "description": "Same for changes: 404, not 403.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"CONFIRMED\"\n}"
+                }
+              }
+            },
+            {
+              "name": "penn cannot create in US -> 403",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 403\", () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "description": "The region is penn's own input, so nothing is hidden: 403.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerName\": \"US Customer\",\n  \"product\": \"Desk Lamp\",\n  \"quantity\": 1,\n  \"unitPrice\": 25.0,\n  \"region\": \"US\"\n}"
+                }
+              }
+            },
+            {
               "name": "penn cannot delete -> 403",
               "request": {
                 "method": "DELETE",
@@ -675,6 +1066,47 @@
                   }
                 }
               ]
+            },
+            {
+              "name": "penn cannot change region grants -> 403",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 403\", () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/admin/region-grants/penn",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "region-grants",
+                    "penn"
+                  ]
+                },
+                "description": "Only an ADMIN may change grants, also their own. The body is penn's current set ([\"EU\"]) on purpose: if this ever ran with the wrong token (e.g. ada's), nothing would change.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"regions\": [\n    \"EU\"\n  ]\n}"
+                }
+              }
             }
           ]
         },
@@ -748,6 +1180,36 @@
           },
           "item": [
             {
+              "name": "Who am I (GET /me)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "me"
+                  ]
+                },
+                "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+              }
+            },
+            {
               "name": "penn via read-only app can list -> 200",
               "request": {
                 "method": "GET",
@@ -799,7 +1261,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"EU\"\n}"
                 }
               },
               "event": [
@@ -866,6 +1328,36 @@
           },
           "item": [
             {
+              "name": "Who am I (GET /me)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "me"
+                  ]
+                },
+                "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+              }
+            },
+            {
               "name": "order-batch can list -> 200 (scope orders.read + app role READER)",
               "request": {
                 "method": "GET",
@@ -917,7 +1409,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0\n}"
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"EU\"\n}"
                 }
               },
               "event": [
@@ -1003,6 +1495,36 @@
             ]
           },
           "item": [
+            {
+              "name": "Who am I (GET /me)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "me"
+                  ]
+                },
+                "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+              }
+            },
             {
               "name": "ada (ADMIN) changes penn's order -> 200",
               "request": {
@@ -1103,6 +1625,287 @@
                   }
                 }
               ]
+            },
+            {
+              "name": "ada deletes the US order -> 204 (cleanup)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 204\", () => pm.response.to.have.status(204));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/{{adaUsOrderId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "{{adaUsOrderId}}"
+                  ]
+                },
+                "description": "Cleanup."
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin - region grants (as ada)",
+          "description": "Region grants (phase 5): which regions a caller may see. ADMIN + orders.write. A change counts on the caller's next request: run 'as paige -> Who am I' before and after the PUT (no new login needed). Ends by restoring paige to [US].",
+          "auth": {
+            "type": "oauth2",
+            "oauth2": [
+              {
+                "key": "tokenName",
+                "value": "ada (ADMIN)",
+                "type": "string"
+              },
+              {
+                "key": "grant_type",
+                "value": "authorization_code_with_pkce",
+                "type": "string"
+              },
+              {
+                "key": "authUrl",
+                "value": "{{authServer}}/oauth2/authorize",
+                "type": "string"
+              },
+              {
+                "key": "accessTokenUrl",
+                "value": "{{authServer}}/oauth2/token",
+                "type": "string"
+              },
+              {
+                "key": "clientId",
+                "value": "postman",
+                "type": "string"
+              },
+              {
+                "key": "scope",
+                "value": "openid profile orders.read orders.write",
+                "type": "string"
+              },
+              {
+                "key": "redirect_uri",
+                "value": "https://oauth.pstmn.io/v1/callback",
+                "type": "string"
+              },
+              {
+                "key": "useBrowser",
+                "value": true,
+                "type": "boolean"
+              },
+              {
+                "key": "challengeAlgorithm",
+                "value": "S256",
+                "type": "string"
+              },
+              {
+                "key": "state",
+                "value": "{{$randomUUID}}",
+                "type": "string"
+              },
+              {
+                "key": "client_authentication",
+                "value": "body",
+                "type": "string"
+              },
+              {
+                "key": "addTokenTo",
+                "value": "header",
+                "type": "string"
+              }
+            ]
+          },
+          "item": [
+            {
+              "name": "List all grants",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/admin/region-grants",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "region-grants"
+                  ]
+                },
+                "description": "Every caller with their regions (seeded: order-batch, paige, penn)."
+              }
+            },
+            {
+              "name": "Get paige's grants",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/admin/region-grants/paige",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "region-grants",
+                    "paige"
+                  ]
+                },
+                "description": "Seeded: [\"US\"]."
+              }
+            },
+            {
+              "name": "Give paige EU as well",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"regions EU, US\", () => pm.expect(pm.response.json().regions).to.eql([\"EU\",\"US\"]));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/admin/region-grants/paige",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "region-grants",
+                    "paige"
+                  ]
+                },
+                "description": "Replaces the set. Audit log: Region grants changed by ada: paige [US] -> [EU, US]. Now run 'as paige -> Who am I': regions [EU, US], same token.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"regions\": [\n    \"US\",\n    \"EU\"\n  ]\n}"
+                }
+              }
+            },
+            {
+              "name": "Get paige's grants again",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/admin/region-grants/paige",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "region-grants",
+                    "paige"
+                  ]
+                },
+                "description": "[\"EU\",\"US\"]"
+              }
+            },
+            {
+              "name": "Restore paige to US only",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"regions US\", () => pm.expect(pm.response.json().regions).to.eql([\"US\"]));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/admin/region-grants/paige",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "region-grants",
+                    "paige"
+                  ]
+                },
+                "description": "Back to the seeded state.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"regions\": [\n    \"US\"\n  ]\n}"
+                }
+              }
             }
           ]
         }
@@ -1249,7 +2052,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"27-inch Monitor\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99\n}"
+              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"27-inch Monitor\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99,\n  \"region\": \"EU\"\n}"
             }
           },
           "event": [
@@ -1560,7 +2363,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"\",\n  \"product\": \"X\",\n  \"quantity\": 0,\n  \"unitPrice\": -5\n}"
+              "raw": "{\n  \"customerName\": \"\",\n  \"product\": \"X\",\n  \"quantity\": 0,\n  \"unitPrice\": -5,\n  \"region\": \"EU\"\n}"
             }
           },
           "event": [
@@ -1599,7 +2402,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"27-inch Monitor\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99,\n  \"discount\": 10\n}"
+              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"27-inch Monitor\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99,\n  \"discount\": 10,\n  \"region\": \"EU\"\n}"
             }
           },
           "event": [
@@ -1669,7 +2472,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"27-inch Monitor\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99\n}"
+              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"27-inch Monitor\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99,\n  \"region\": \"EU\"\n}"
             }
           },
           "event": [

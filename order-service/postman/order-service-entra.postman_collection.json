@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "0dba20c3-0e01-4ba9-b81e-2f97b16322e1",
     "name": "order-service (Microsoft Entra ID)",
-    "description": "Requests to order-service with access tokens from **Microsoft Entra ID**. Start order-service with the Entra profile: `SPRING_PROFILES_ACTIVE=entra ./start.sh --skip-tests`.\n\nSetup: run Terraform in infra/entra, then import infra/entra/generated/order-service-entra.postman_environment.json and select the environment **order-service entra**. No IDs or secrets are stored in this collection; they all come from that git-ignored environment.\n\nRun the folders top to bottom. Each user folder has its own token: Authorization tab of the folder -> Get New Access Token -> pick the account on the Microsoft page (names and passwords in infra/entra/generated/test-users.txt) -> Use Token. If the browser stops at 'Your call is authenticated', allow pop-ups for oauth.pstmn.io.\n\nEach request has a test that checks the expected status; the order-service console shows one access-log line per call (user = the caller's oid).",
+    "description": "Requests to order-service with access tokens from **Microsoft Entra ID**. Start order-service with the Entra profile: `SPRING_PROFILES_ACTIVE=entra ./start.sh --skip-tests`.\n\nSetup: run Terraform in infra/entra, then import infra/entra/generated/order-service-entra.postman_environment.json and select the environment **order-service entra**. No IDs or secrets are stored in this collection; they all come from that git-ignored environment.\n\nRun the folders top to bottom. Each user folder has its own token: Authorization tab of the folder -> Get New Access Token -> pick the account on the Microsoft page (names and passwords in infra/entra/generated/test-users.txt) -> Use Token. If the browser stops at 'Your call is authenticated', allow pop-ups for oauth.pstmn.io.\n\nEach request has a test that checks the expected status; the order-service console shows one access-log line per call (user = the caller's oid).\n\nOrder matters: 'ada - setup' saves entraAdaOrderId and 'penn' saves entraPennOrderId; the folder 'ada' deletes both. After a re-import run 'ada - setup' first (else 400); after 'ada', run 'ada - setup' again before 'penn' (else 404).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -153,6 +153,36 @@
       },
       "item": [
         {
+          "name": "Who am I (GET /me)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            },
+            "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+          }
+        },
+        {
           "name": "paige can list -> 200",
           "event": [
             {
@@ -223,7 +253,7 @@
             "description": "Her token's scp includes Orders.Write (Postman may write), but her role is Reader: scope AND role -> 403.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99\n}"
+              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99,\n  \"region\": \"US\"\n}"
             }
           }
         }
@@ -310,6 +340,36 @@
         ]
       },
       "item": [
+        {
+          "name": "Who am I (GET /me)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            },
+            "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+          }
+        },
         {
           "name": "noah (no role) -> 403",
           "event": [
@@ -465,7 +525,7 @@
             "description": "createdBy = ada's oid. Used below to show penn can't change it.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99\n}"
+              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99,\n  \"region\": \"EU\"\n}"
             }
           }
         }
@@ -553,6 +613,36 @@
       },
       "item": [
         {
+          "name": "Who am I (GET /me)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            },
+            "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+          }
+        },
+        {
           "name": "penn creates an order (entraPennOrderId)",
           "event": [
             {
@@ -588,7 +678,7 @@
             "description": "createdBy = penn's oid (not 'penn'): the identity is the token's oid.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99\n}"
+              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99,\n  \"region\": \"EU\"\n}"
             }
           }
         },
@@ -789,6 +879,36 @@
       },
       "item": [
         {
+          "name": "Who am I (GET /me)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            },
+            "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+          }
+        },
+        {
           "name": "ada changes penn's order -> 200",
           "event": [
             {
@@ -943,6 +1063,36 @@
       },
       "item": [
         {
+          "name": "Who am I (GET /me)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            },
+            "description": "Who the API thinks you are: user, issuer, roles, scopes, and the regions you may see (phase 5)."
+          }
+        },
+        {
           "name": "order-batch can list -> 200",
           "event": [
             {
@@ -1012,9 +1162,246 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99\n}"
+              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99,\n  \"region\": \"EU\"\n}"
             },
             "description": "The application permission is read-only: no orders.write scope, no WRITER role."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin - region grants (as ssop.ada)",
+      "description": "Gives the Entra users the same regions as their auth-server namesakes. Their identities (entra:<oid>) are tenant-specific: they come from the Terraform-generated environment (entraPaigeId, entraPennId, entraBatchId). Needs order-service started with the entra profile (e.g. auth-server,entra). Sign in as ssop.ada.",
+      "auth": {
+        "type": "oauth2",
+        "oauth2": [
+          {
+            "key": "tokenName",
+            "value": "Entra: ada (admin)",
+            "type": "string"
+          },
+          {
+            "key": "grant_type",
+            "value": "authorization_code_with_pkce",
+            "type": "string"
+          },
+          {
+            "key": "authUrl",
+            "value": "{{entraAuthUrl}}",
+            "type": "string"
+          },
+          {
+            "key": "accessTokenUrl",
+            "value": "{{entraTokenUrl}}",
+            "type": "string"
+          },
+          {
+            "key": "clientId",
+            "value": "{{entraPostmanClientId}}",
+            "type": "string"
+          },
+          {
+            "key": "scope",
+            "value": "{{entraUserScopes}}",
+            "type": "string"
+          },
+          {
+            "key": "redirect_uri",
+            "value": "https://oauth.pstmn.io/v1/callback",
+            "type": "string"
+          },
+          {
+            "key": "useBrowser",
+            "value": true,
+            "type": "boolean"
+          },
+          {
+            "key": "challengeAlgorithm",
+            "value": "S256",
+            "type": "string"
+          },
+          {
+            "key": "state",
+            "value": "{{$randomUUID}}",
+            "type": "string"
+          },
+          {
+            "key": "client_authentication",
+            "value": "body",
+            "type": "string"
+          },
+          {
+            "key": "addTokenTo",
+            "value": "header",
+            "type": "string"
+          },
+          {
+            "key": "authRequestParams",
+            "value": [
+              {
+                "key": "prompt",
+                "value": "select_account",
+                "enabled": true,
+                "send_as": "request_url"
+              }
+            ],
+            "type": "any"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "Grant ssop.paige US",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/region-grants/{{entraPaigeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "region-grants",
+                "{{entraPaigeId}}"
+              ]
+            },
+            "description": "entra:<paige's oid> -> [US].",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"regions\": [\n    \"US\"\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "Grant ssop.penn EU",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/region-grants/{{entraPennId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "region-grants",
+                "{{entraPennId}}"
+              ]
+            },
+            "description": "entra:<penn's oid> -> [EU].",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"regions\": [\n    \"EU\"\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "Grant the batch app all regions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/region-grants/{{entraBatchId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "region-grants",
+                "{{entraBatchId}}"
+              ]
+            },
+            "description": "entra:<batch service principal> -> [EU, US, APAC].",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"regions\": [\n    \"EU\",\n    \"US\",\n    \"APAC\"\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "List all grants",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/region-grants",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "region-grants"
+              ]
+            },
+            "description": "Both issuers' callers, each under their own identity."
           }
         }
       ]

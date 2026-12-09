@@ -100,7 +100,7 @@ class OrderSearchRequestMapper {
         }
 
         return new OrderSearchCriteria(customer, item, statuses, minTotal, maxTotal,
-                createdFrom, createdTo, sort.field(), descending, offset, limit);
+                createdFrom, createdTo, sort.field(), descending, offset, limit, null);   // regions: set by the service
     }
 
     private static String cleanText(String value, String param, Map<String, String> errors) {

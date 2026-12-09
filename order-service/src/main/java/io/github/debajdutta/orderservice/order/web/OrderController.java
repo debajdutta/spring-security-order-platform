@@ -8,6 +8,8 @@ import io.github.debajdutta.orderservice.order.dto.OrderDtos.UpdateOrderRequest;
 import io.github.debajdutta.orderservice.order.dto.OrderDtos.UpdateStatusRequest;
 import io.github.debajdutta.orderservice.order.service.OrderService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -26,6 +28,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Orders REST API, version 1: /api/v1/orders (see config/ApiVersioningConfig).
@@ -47,6 +51,26 @@ public class OrderController {
             @RequestParam(required = false) OrderStatus status,
             @PageableDefault(size = 20, sort = "id", direction = Sort.Direction.ASC) Pageable pageable) {
         return PageResponse.from(service.list(status, pageable));
+    }
+
+    /** {@link org.springframework.security.access.prepost.PostFilter @PostFilter} demonstration: the 10 newest orders, then only those in the caller's regions. */
+    @GetMapping(path = "/recent", version = "1")
+    public List<OrderResponse> recent() {
+        return service.recent();
+    }
+
+    /**
+     * {@link org.springframework.security.access.prepost.PreFilter @PreFilter} demonstration: confirm several CREATED orders at once. Orders the caller may not change are
+     * removed from the list before the service runs, silently; so the response reports what was actually done.
+     */
+    @PostMapping(path = "/bulk-confirm", version = "1")
+    public BulkConfirmResponse bulkConfirm(@RequestBody @NotNull @Size(max = 100) List<@NotNull Long> ids) {
+        List<Long> confirmed = service.bulkConfirm(new ArrayList<>(ids));   // a mutable copy: @PreFilter removes from it
+        return new BulkConfirmResponse(ids.size(), confirmed);
+    }
+
+    /** @param requested how many ids were sent  @param confirmed the ids actually confirmed */
+    public record BulkConfirmResponse(int requested, List<Long> confirmed) {
     }
 
     @GetMapping(path = "/{id}", version = "1")

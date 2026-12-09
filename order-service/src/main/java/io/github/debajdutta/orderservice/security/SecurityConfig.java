@@ -77,9 +77,11 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  *   /error                               public, so a real error status is not hidden behind a 401
  *   /actuator/**                         role ADMIN (operations, not part of the orders API: no scope)
  *   GET            /api/{v}/orders/**    scope orders.read  + role READER   (list, get one, search)
- *   POST           /api/{v}/orders       scope orders.write + role WRITER   (create)
+ *   POST           /api/{v}/orders       scope orders.write + role WRITER   (create; also /bulk-confirm)
  *   PUT, PATCH     /api/{v}/orders/**    scope orders.write + role WRITER   (replace, change status; only own orders, see below)
  *   DELETE         /api/{v}/orders/**    scope orders.write + role ADMIN
+ *   GET            /api/{v}/me           any valid token (who am I, which regions may I see)
+ *   any            /api/{v}/admin/**     scope orders.write + role ADMIN    (region grants)
  *   anything else                        denied: a new endpoint must get a rule before it can be called
  *
  * Examples: penn (WRITER) through an app granted only orders.read can read but not create (403: the app
@@ -87,13 +89,16 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  *
  * Role hierarchy: ADMIN includes WRITER, WRITER includes READER, so each user needs one role only.
  *
- * These URL rules are the coarse gate. Rules that depend on the data are method-level
- * ({@link org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity @EnableMethodSecurity} + {@link org.springframework.security.access.prepost.PreAuthorize @PreAuthorize}):
- * e.g. OrderService lets a WRITER change only the
- * orders they created (security/OrderAccess), while an ADMIN may change any order.
+ * These URL rules are the coarse gate: "may you call this endpoint?". Rules that depend on the data are
+ * method-level ({@link org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity @EnableMethodSecurity}),
+ * in OrderService and RegionGrantService:
+ *   - records: only orders in the caller's regions ({@link DataScope}, from region grants); outside them a single
+ *     order answers 404 ({@link OrderAccessDeniedHandler}), lists are filtered in the query;
+ *   - ownership: a WRITER changes only the orders they created ({@link OrderAccess}), an ADMIN any order;
+ *   - fields: a READER sees the customer's name masked ({@link MaskingPolicy}).
  */
 @Configuration
-@EnableMethodSecurity // enables @PreAuthorize on methods (e.g. OrderService ownership rules)
+@EnableMethodSecurity // @PreAuthorize, @PostAuthorize, @PreFilter, @PostFilter: region, ownership and admin rules
 @EnableConfigurationProperties(TrustedIssuersProperties.class)
 public class SecurityConfig {
 
@@ -108,6 +113,7 @@ public class SecurityConfig {
         var read = scopeAndRole("orders.read", READER, roleHierarchy);
         var write = scopeAndRole("orders.write", WRITER, roleHierarchy);
         var delete = scopeAndRole("orders.write", ADMIN, roleHierarchy);
+        var admin = scopeAndRole("orders.write", ADMIN, roleHierarchy);
         http
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -116,10 +122,14 @@ public class SecurityConfig {
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/actuator/**").hasRole(ADMIN)
                         .requestMatchers(HttpMethod.GET, "/api/*/orders", "/api/*/orders/**").access(read)
-                        .requestMatchers(HttpMethod.POST, "/api/*/orders").access(write)
+                        .requestMatchers(HttpMethod.POST, "/api/*/orders", "/api/*/orders/bulk-confirm").access(write)
                         .requestMatchers(HttpMethod.PUT, "/api/*/orders/**").access(write)
                         .requestMatchers(HttpMethod.PATCH, "/api/*/orders/**").access(write)
                         .requestMatchers(HttpMethod.DELETE, "/api/*/orders/**").access(delete)
+                        // Managing region grants: ADMIN and the write scope (the service checks ADMIN again)
+                        .requestMatchers("/api/*/admin/**").access(admin)
+                        // Who am I: any valid token, about yourself only
+                        .requestMatchers(HttpMethod.GET, "/api/*/me").authenticated()
                         .anyRequest().denyAll())
                 // Bearer tokens: verify the JWT, build authorities from its roles and scopes;
                 // our 401 handler for missing, invalid or expired tokens...
@@ -189,6 +199,17 @@ public class SecurityConfig {
             }
             return new JwtAuthenticationToken(jwt, authorities.convert(jwt), issuer.idPrefix() + id);
         };
+    }
+
+    /**
+     * Requests the request firewall rejects (e.g. {@code //} in the path): one WARN line in the access log and a
+     * 400 Problem Details body, instead of no trace at all. Spring Security picks up a
+     * {@link org.springframework.security.web.firewall.RequestRejectedHandler RequestRejectedHandler} bean
+     * automatically.
+     */
+    @Bean
+    org.springframework.security.web.firewall.RequestRejectedHandler requestRejectedHandler() {
+        return ProblemDetailsSecurityHandlers.rejected();
     }
 
     /**
