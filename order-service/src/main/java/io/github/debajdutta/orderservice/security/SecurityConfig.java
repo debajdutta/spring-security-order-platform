@@ -89,13 +89,16 @@ import static io.github.debajdutta.orderservice.security.Roles.WRITER;
  *
  * Role hierarchy: ADMIN includes WRITER, WRITER includes READER, so each user needs one role only.
  *
- * These URL rules are the coarse gate. Rules that depend on the data are method-level
- * ({@link org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity @EnableMethodSecurity} + {@link org.springframework.security.access.prepost.PreAuthorize @PreAuthorize}):
- * e.g. OrderService lets a WRITER change only the
- * orders they created (security/OrderAccess), while an ADMIN may change any order.
+ * These URL rules are the coarse gate: "may you call this endpoint?". Rules that depend on the data are
+ * method-level ({@link org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity @EnableMethodSecurity}),
+ * in OrderService and RegionGrantService:
+ *   - records: only orders in the caller's regions ({@link DataScope}, from region grants); outside them a single
+ *     order answers 404 ({@link OrderAccessDeniedHandler}), lists are filtered in the query;
+ *   - ownership: a WRITER changes only the orders they created ({@link OrderAccess}), an ADMIN any order;
+ *   - fields: a READER sees the customer's name masked ({@link MaskingPolicy}).
  */
 @Configuration
-@EnableMethodSecurity // enables @PreAuthorize on methods (e.g. OrderService ownership rules)
+@EnableMethodSecurity // @PreAuthorize, @PostAuthorize, @PreFilter, @PostFilter: region, ownership and admin rules
 @EnableConfigurationProperties(TrustedIssuersProperties.class)
 public class SecurityConfig {
 

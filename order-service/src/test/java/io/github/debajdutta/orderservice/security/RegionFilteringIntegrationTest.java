@@ -31,8 +31,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Lists and search show only the caller's regions, filtered in the query (paging and totals count only visible
- * orders); plus the two method-security filter annotations and their limits: {@code @PostFilter} on
- * {@code /recent}, {@code @PreFilter} on {@code /bulk-confirm}.
+ * orders); plus the two method-security filter annotations and their limits: {@link org.springframework.security.access.prepost.PostFilter @PostFilter} on
+ * {@code /recent}, {@link org.springframework.security.access.prepost.PreFilter @PreFilter} on {@code /bulk-confirm}.
  * <p>
  * Data: 6 orders, EU x2 (one penn's), US x3, APAC x1. Grants: paige US, penn EU. ada (ADMIN) needs none.
  */

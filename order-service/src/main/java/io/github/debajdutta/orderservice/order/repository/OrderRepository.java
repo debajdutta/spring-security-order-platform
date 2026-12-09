@@ -12,6 +12,6 @@ import java.util.List;
  */
 public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecificationExecutor<Order> {
 
-    /** The newest orders, unfiltered: for the @PostFilter demonstration ({@code GET /api/v1/orders/recent}). */
+    /** The newest orders, unfiltered: for the {@link org.springframework.security.access.prepost.PostFilter @PostFilter} demonstration ({@code GET /api/v1/orders/recent}). */
     List<Order> findTop10ByOrderByIdDesc();
 }

@@ -53,14 +53,14 @@ public class OrderController {
         return PageResponse.from(service.list(status, pageable));
     }
 
-    /** {@code @PostFilter} demonstration: the 10 newest orders, then only those in the caller's regions. */
+    /** {@link org.springframework.security.access.prepost.PostFilter @PostFilter} demonstration: the 10 newest orders, then only those in the caller's regions. */
     @GetMapping(path = "/recent", version = "1")
     public List<OrderResponse> recent() {
         return service.recent();
     }
 
     /**
-     * {@code @PreFilter} demonstration: confirm several CREATED orders at once. Orders the caller may not change are
+     * {@link org.springframework.security.access.prepost.PreFilter @PreFilter} demonstration: confirm several CREATED orders at once. Orders the caller may not change are
      * removed from the list before the service runs, silently; so the response reports what was actually done.
      */
     @PostMapping(path = "/bulk-confirm", version = "1")

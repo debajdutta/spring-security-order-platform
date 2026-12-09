@@ -17,9 +17,11 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 > `entra:<oid>`, an application permission also counts as the app's scope, and the access rules are unchanged. One
 > Spring profile per token issuer: with `auth-server,entra`, one order-service trusts both at once.
 
-> **Phase 5 in progress (this branch):** data-level access. Which orders and fields a caller may see, beyond scopes
-> and roles: orders have a region, callers have region grants in order-service's database (see the order-service
-> README, *Data-level access*).
+> **Phase 5 complete (`v0.5.0-phase5`):** data-level access, beyond scopes and roles. Orders have a region; callers
+> get region grants in order-service's database, managed by admins through an API. Lists and search show only your
+> regions (filtered in the query); a single order outside them answers 404, as if it didn't exist (OWASP API1, BOLA);
+> Readers see the customer's name masked and may not filter or sort by it (OWASP API3). One table-driven test proves
+> who can do what, on which data, for both token issuers (see the order-service README, *Data-level access*).
 
 ## Services
 
@@ -47,6 +49,9 @@ client ──1. sign in, get JWT──▶ auth-server (:9000)
 ```
 
 In phase 4 Microsoft Entra ID takes the auth-server's place (or sits next to it); order-service only changes configuration.
+
+In phase 5 order-service also keeps **region grants** (which regions a caller may see) in its database. They are
+permissions keyed by the caller's name from the token, not users: no passwords, no profiles.
 
 ## Quick start
 
@@ -125,11 +130,13 @@ and the auth-server in `auth-server/`.
 | `phase5-step4` | Single orders (OWASP API1, BOLA): outside your regions → 404, like a missing id (`@PostAuthorize` on reads, `@PreAuthorize` on changes, `@HandleAuthorizationDenied` decides 404 vs 403); ownership 403 inside; creating outside your regions → 403; WARN log per out-of-scope attempt | penn: the US order → 404 (GET and PATCH), creating in US → 403 | [step 5.4](https://github.com/debajdutta/spring-security-order-platform/compare/phase5-step3...phase5-step4) |
 | `phase5-step5` | Field-level access (OWASP API3): the customer's name masked for Readers in every response (DTO mapping through `MaskingPolicy`, role hierarchy aware); Readers may not filter or sort by it (403, WARN); personal data never in logs at any level; employees' identities stay visible | paige: `"customerName": "J*** D***"`, search by customer → 403; penn: full name | [step 5.5](https://github.com/debajdutta/spring-security-order-platform/compare/phase5-step4...phase5-step5) |
 | `phase5-step6` | The access matrix: one table-driven test (`AccessMatrixIntegrationTest`, 53 cases) for every caller kind (Reader, Writer, Entra Writer, Admin, application, no role) × operation × own / other region; the same matrix as a table in the order-service README | `./mvnw test -Dtest=AccessMatrixIntegrationTest` → 53 tests pass | [step 5.6](https://github.com/debajdutta/spring-security-order-platform/compare/phase5-step5...phase5-step6) |
+| `v0.5.0-phase5` | Phase 5 complete: final READMEs and comments. **The version to check out to try phase 5** | Everything above, in one version | [wrap-up](https://github.com/debajdutta/spring-security-order-platform/compare/phase5-step6...v0.5.0-phase5) |
 
 Notes for older tags:
 - **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
 - **Tests:** from `phase2-step1-3` until `phase2-step9` the existing tests send no credentials and fail with 401; start those steps with `./start.sh --skip-tests`. All tests pass from `phase2-step9` on.
 - **Database between steps:** users are in memory up to step 5 and in MySQL from step 6. After trying `phase2-side-6b`, delete the users (`DELETE FROM app_user_roles; DELETE FROM app_users;`) before going back, since other steps can't read `{argon2}` hashes; they're recreated on the next start.
+- **Old user tables (only if you started at phase 2):** from `phase3-step6` on, order-service stores no users (they live in the auth-server, or in Entra ID), and nothing creates or reads `app_users` and `app_user_roles`. A fresh database for phase 3, 4 or 5 never has them. A database used with an earlier step still does; drop them with `DROP TABLE app_user_roles; DROP TABLE app_users;`.
 
 ## Roadmap
 
@@ -141,6 +148,7 @@ Notes for older tags:
   - Roles in the token; every order endpoint needs the app's scope **and** the user's role; ownership rule unchanged
   - Audience-restricted tokens (`aud` = the API) and `client_id`
   - Access logs and security events in both services, safe against log injection
+  - order-service stores no users any more (from `phase3-step6`; the phase 2 tables `app_users`, `app_user_roles` are unused)
 - [x] **Phase 4: Microsoft Entra ID:** the resource server trusts Entra as well; users, roles and consent are managed in Entra
   - [x] Step 4.1: Entra setup as code (Terraform, `infra/entra`)
   - [x] Step 4.2: first Entra tokens in Postman; comparison with the auth-server's tokens
@@ -148,13 +156,14 @@ Notes for older tags:
   - [x] Step 4.4: service-to-service with an application permission (application tokens have no `scp`; `idtyp=app`)
   - [x] Step 4.5: two trusted token issuers at once (allow-list, per-issuer settings, IDs namespaced per issuer)
   - [x] Wrap-up: final READMEs, merged to `main` as `v0.4.0-phase4`
-- [ ] **Phase 5: Data-level access** *(in progress)*: which records and fields a caller may see (OWASP API1/API3), with Spring Security; region grants in order-service's database, roles from the token
+- [x] **Phase 5: Data-level access**: which records and fields a caller may see (OWASP API1/API3), with Spring Security; region grants in order-service's database, roles from the token
   - [x] Step 5.1: data model: order `region`, region grants, `GET /api/v1/me`
   - [x] Step 5.2: admin API for region grants (changes count on the next request, audit log)
   - [x] Step 5.3: lists and search filtered in the query (Specification); `@PreFilter` / `@PostFilter` demonstrations
   - [x] Step 5.4: out-of-scope single orders → 404 (`@PostAuthorize`, `@HandleAuthorizationDenied`), create outside → 403
   - [x] Step 5.5: field-level access: customer name masked for Readers (DTOs), no filtering/sorting on it
-  - [ ] Access-matrix test; wrap-up
+  - [x] Step 5.6: the access matrix: one table-driven test, every caller kind × operation × own / other region
+  - [x] Wrap-up: final READMEs, merged to `main` as `v0.5.0-phase5`
 - [ ] *Side track (planned): business rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer
 - [ ] auth-server persistence: users, clients and authorizations in a database; a persistent signing key
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)

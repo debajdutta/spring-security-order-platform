@@ -120,8 +120,10 @@ JSON as other errors.
 Roles are taken from the token, so a role change at the auth-server applies with the user's next token (tokens live
 5 minutes). After an auth-server restart its signing key changes and older tokens get 401: get a new one.
 
-Upgrading from phase 2: the old user tables are no longer used. To remove them from MySQL:
-`DROP TABLE app_user_roles; DROP TABLE app_users;`
+**Old user tables (only if your database dates from phase 2).** order-service stores no users any more: they live
+in the auth-server (or in Entra ID), and order-service only reads the user's name and roles from the token. The
+phase 2 tables `app_users` and `app_user_roles` are unused from `phase3-step6` on, and nothing creates them, so a
+fresh database never has them. If yours still does: `DROP TABLE app_user_roles; DROP TABLE app_users;`
 
 ## Tokens from Microsoft Entra ID
 
@@ -365,7 +367,7 @@ customer tenant is its own issuer (`…/<tenant-id>/v2.0`), so the allow-list be
 tenants; a **federating broker** (Entra External ID, Keycloak, Auth0) that accepts sign-ins from many identity
 providers and issues its own tokens, so the API trusts one issuer again.
 
-## Data-level access (phase 5, in progress)
+## Data-level access (phase 5)
 
 **What this does.** Scopes and roles answer *"may you call this endpoint?"*. Phase 5 adds *"which records and which
 fields may you see?"*: the two most common API data leaks in the OWASP API Security Top 10 (API1 *Broken Object
@@ -557,6 +559,30 @@ no data, not 403: they may use the endpoint." Tests: `RegionFilteringIntegration
 - Tests: `DataMaskingIntegrationTest` (masked everywhere for a Reader, full for Writer/Admin, Reader role of an app,
   filter/sort → 403, the name never in the log), `MaskingPolicyTest`. Postman: paige's list checks the masking;
   *paige cannot search by customer → 403*.
+
+**Step 5.6: the access matrix**
+
+`AccessMatrixIntegrationTest` checks the matrix at the top of this section row by row: 53 cases, each one request with
+its expected status and a short reason (`penn status US -> 404 (outside his regions: 404, not 403)`). Two tables:
+*what you see* (list and search per caller: regions returned, name masked or not) and *what you may do* (get, create,
+change status, replace, delete, the grants API, on your own region's and another region's orders), plus one bulk
+confirm case. When a rule changes, the matrix is the one place that shows what else changed.
+
+```bash
+./mvnw test -Dtest=AccessMatrixIntegrationTest
+```
+
+**What phase 5 doesn't do (on purpose)**
+
+- **No row-level security in the database** (e.g. MySQL views or PostgreSQL RLS policies). The rules are in the
+  application, next to the other access rules, and tested there. Database-level rules are a second line of defence
+  when other applications read the same tables.
+- **No central entitlement service.** Grants live in order-service's own table; `DataScopeProvider` is the seam where
+  an entitlement or policy service (or a policy engine such as OPA) would plug in.
+- **One masked field.** Only `customerName` is personal data in this model. A real model would list its personal
+  fields once, mask them through the same policy, and cover exports and caches as well.
+- **Grants are per region only.** No expiry dates, no "read in one region, write in another", no delegation. The
+  table and `DataScope` are where those would go.
 
 ## Logging
 

@@ -26,7 +26,7 @@ import java.time.Instant;
  * next request, without a new token; and the identity provider stays free of order-domain rules.
  * <p>
  * The table holds grants, not users: a caller exists here only through their grants. {@code principal} is our
- * namespaced identity, exactly what {@code Authentication.getName()} returns: {@code penn} (auth-server) or
+ * namespaced identity, exactly what {@link org.springframework.security.core.Authentication#getName() Authentication.getName()} returns: {@code penn} (auth-server) or
  * {@code entra:<oid>} (Microsoft Entra ID), so each issuer's users get their own grants (no account linking).
  * ADMINs need no rows (their role grants all regions); a caller with a role but no rows sees nothing (fail closed).
  * Possible next columns, not built: {@code access_level} (read vs edit per region), {@code valid_until}.

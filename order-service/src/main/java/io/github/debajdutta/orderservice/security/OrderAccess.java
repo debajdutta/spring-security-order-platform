@@ -12,7 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
  * Role rules (SecurityConfig) answer "may a WRITER change orders at all?". This answers
  * "may THIS user change THIS order?", which needs the order's data, so it can't be a URL rule:
  * {@link #isCreator} (ownership, for {@code @PreAuthorize}) and {@link #canChange} (region and ownership, for
- * {@code @PreFilter} on bulk confirm).
+ * {@link org.springframework.security.access.prepost.PreFilter @PreFilter} on bulk confirm).
  */
 @Component("orderAccess")
 @RequiredArgsConstructor
@@ -44,7 +44,7 @@ public class OrderAccess {
 
     /**
      * May the caller change this order? It exists, it's in one of the caller's regions, and it's theirs (or they're
-     * an ADMIN). Used by {@code @PreFilter} on bulk confirm: orders for which this is false are dropped from the
+     * an ADMIN). Used by {@link org.springframework.security.access.prepost.PreFilter @PreFilter} on bulk confirm: orders for which this is false are dropped from the
      * request. Unlike {@link #isCreator}, a missing order is false (there is nothing to change).
      */
     @Transactional(readOnly = true)

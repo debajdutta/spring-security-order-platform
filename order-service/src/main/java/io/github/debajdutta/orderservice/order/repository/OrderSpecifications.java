@@ -12,7 +12,7 @@ import java.util.Set;
  * <p>
  * Why the data-access filter is a condition in the query, not a filter afterwards: the database returns only the
  * rows the caller may see, so paging and {@code totalElements} are right and no other region's row is ever loaded.
- * Filtering the result in Java ({@code @PostFilter}) gets both wrong; see {@code OrderService.recent()}.
+ * Filtering the result in Java ({@link org.springframework.security.access.prepost.PostFilter @PostFilter}) gets both wrong; see {@code OrderService.recent()}.
  */
 public final class OrderSpecifications {
 

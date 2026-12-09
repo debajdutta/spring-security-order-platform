@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
  * that doesn't exist. Inside the caller's regions the order is visible anyway, so a 403 there gives nothing away.
  * <p>
  * Used with {@link org.springframework.security.authorization.method.HandleAuthorizationDenied @HandleAuthorizationDenied}
- * on {@code OrderService}: for {@code @PostAuthorize} on reads (the returned order is checked) and {@code @PreAuthorize}
+ * on {@code OrderService}: for {@link org.springframework.security.access.prepost.PostAuthorize @PostAuthorize} on reads (the returned order is checked) and {@link org.springframework.security.access.prepost.PreAuthorize @PreAuthorize}
  * on changes (the order's id is the first argument). Every out-of-scope attempt is logged as WARN: it is typical of
  * probing ids.
  */
@@ -36,7 +36,7 @@ public class OrderAccessDeniedHandler implements MethodAuthorizationDeniedHandle
     private final DataScopeProvider dataScope;
     private final CurrentActorProvider actor;
 
-    /** {@code @PreAuthorize} denied (changes): look at the order the first argument names. */
+    /** {@link org.springframework.security.access.prepost.PreAuthorize @PreAuthorize} denied (changes): look at the order the first argument names. */
     @Override
     public Object handleDeniedInvocation(MethodInvocation invocation, AuthorizationResult result) {
         Long id = (Long) invocation.getArguments()[0];
@@ -44,7 +44,7 @@ public class OrderAccessDeniedHandler implements MethodAuthorizationDeniedHandle
         throw deny(invocation.getMethod().getName(), id, region, result);
     }
 
-    /** {@code @PostAuthorize} denied (reads): the order is the method's result. */
+    /** {@link org.springframework.security.access.prepost.PostAuthorize @PostAuthorize} denied (reads): the order is the method's result. */
     @Override
     public Object handleDeniedInvocationResult(MethodInvocationResult invocationResult, AuthorizationResult result) {
         OrderResponse order = (OrderResponse) invocationResult.getResult();

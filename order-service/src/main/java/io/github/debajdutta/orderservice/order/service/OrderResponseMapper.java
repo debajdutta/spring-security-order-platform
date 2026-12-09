@@ -15,7 +15,7 @@ import java.util.List;
 /**
  * Orders to API responses, applying field-level access ({@link MaskingPolicy}): the customer's name is masked for
  * callers who may not see it. Field-level access with DTOs: the entity keeps the real value, only the response
- * differs. (Spring Security's alternative, {@code @AuthorizeReturnObject} with {@code @HandleAuthorizationDenied} on
+ * differs. (Spring Security's alternative, {@link org.springframework.security.authorization.method.AuthorizeReturnObject @AuthorizeReturnObject} with {@link org.springframework.security.authorization.method.HandleAuthorizationDenied @HandleAuthorizationDenied} on
  * a getter, proxies the returned object; our responses are records, which can't be proxied.)
  * <p>
  * DEBUG says that masking happened and which field, never the value.
@@ -38,7 +38,7 @@ class OrderResponseMapper {
         return orders.map(this::map);
     }
 
-    /** A mutable list (it may be filtered afterwards by {@code @PostFilter}). */
+    /** A mutable list (it may be filtered afterwards by {@link org.springframework.security.access.prepost.PostFilter @PostFilter}). */
     List<OrderResponse> toResponses(List<Order> orders) {
         logIfMasked((int) orders.stream().filter(this::masked).count());
         List<OrderResponse> responses = new ArrayList<>(orders.size());

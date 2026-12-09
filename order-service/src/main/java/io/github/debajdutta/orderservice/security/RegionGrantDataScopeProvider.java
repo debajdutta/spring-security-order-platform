@@ -18,7 +18,7 @@ import java.util.Set;
  * {@link org.springframework.security.core.context.SecurityContext SecurityContext}:
  * <ul>
  *   <li>ADMIN (role from the token) → all regions, no lookup: the coarse role short-circuits;</li>
- *   <li>anyone else → the regions granted to {@code Authentication.getName()} ({@code penn}, {@code entra:<oid>});
+ *   <li>anyone else → the regions granted to {@link org.springframework.security.core.Authentication#getName() Authentication.getName()} ({@code penn}, {@code entra:<oid>});
  *       no grants → nothing;</li>
  *   <li>no authenticated caller → nothing.</li>
  * </ul>

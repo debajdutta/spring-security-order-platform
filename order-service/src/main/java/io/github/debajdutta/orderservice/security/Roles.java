@@ -1,7 +1,8 @@
 package io.github.debajdutta.orderservice.security;
 
 /**
- * Role names stored in app_user_roles (who has which role) and checked by SecurityConfig (what each role may do).
+ * Role names as they arrive in the token (who has which role is decided by the token issuer) and checked by
+ * SecurityConfig and method security (what each role may do).
  * Spring stores a role as the authority "ROLE_" + name, e.g. ROLE_READER; hasRole("READER") checks that.
  */
 public final class Roles {

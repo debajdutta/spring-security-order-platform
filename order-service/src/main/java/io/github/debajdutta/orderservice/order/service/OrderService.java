@@ -33,14 +33,16 @@ import java.util.List;
 /**
  * Business logic for orders. Controllers stay thin; transactions and rules live here.
  *
- * Access is checked at three levels:
+ * Access is checked at four levels:
  *   - URL rules in security/SecurityConfig: which role (and app scope) may call which endpoint at all.
  *   - {@link org.springframework.security.access.prepost.PreAuthorize @PreAuthorize} on methods below: rules that need the order's data
  *     ("a WRITER may change only orders they created; an ADMIN may change any").
  *     On the service, not the controller, so they apply whatever calls the method.
  *     The ownership check runs before the method body; a denial becomes a 403 (GlobalExceptionHandler).
  *   - Data-level access: which orders the caller may see at all, by region ({@link DataScopeProvider}).
- *     Lists filter in the query ({@link #list}); {@link #recent} and {@link #bulkConfirm} demonstrate
+ *     Lists filter in the query ({@link #list}); a single order outside the caller's regions answers 404, as if it
+ *     didn't exist ({@link #get} with {@link PostAuthorize @PostAuthorize}, changes with {@code @PreAuthorize}, both through
+ *     {@link OrderAccessDeniedHandler}); {@link #recent} and {@link #bulkConfirm} demonstrate
  *     {@link PostFilter @PostFilter} and {@link PreFilter @PreFilter} and their limits.
  *   - Field-level access: every response is built by {@link OrderResponseMapper}, which masks the customer's name for
  *     callers who may not see it ({@link MaskingPolicy}); sorting the list by it is refused for them.
@@ -95,7 +97,7 @@ public class OrderService {
      * ({@code filterObject} = each element). Correct, but note the cost, which is why {@link #list} filters in the
      * query instead: every row is loaded first; the caller gets fewer than 10 (only the visible part of the newest
      * 10, not "my 10 newest"); the expression runs once per element (here a grant lookup each time); and it can't
-     * work on a {@code Page}. Fine for a small, bounded list as a last safety net, never as the main data filter.
+     * work on a {@link org.springframework.data.domain.Page Page}. Fine for a small, bounded list as a last safety net, never as the main data filter.
      * The list must be mutable: Spring Security removes elements from it.
      */
     @PostFilter("@dataScope.current().allows(filterObject.region())")
@@ -174,7 +176,7 @@ public class OrderService {
      * <p>Rule ({@link #IN_SCOPE_AND_OWN}, same on {@code replace(...)}): the order is in the caller's regions, and it's
      * theirs or they're an ADMIN. Outside their regions → 404, not theirs → 403 ({@link OrderAccessDeniedHandler}).
      *
-     * <p>How the {@code @PreAuthorize} expression works:
+     * <p>How the {@link PreAuthorize @PreAuthorize} expression works:
      * it is a SpEL expression, evaluated at runtime by the method-security proxy before this method
      * runs. Names are resolved against Spring Security's root object,
      * {@link org.springframework.security.access.expression.method.MethodSecurityExpressionRoot}
@@ -184,7 +186,7 @@ public class OrderService {
      *   <li>{@code hasRole('ADMIN')}: a method on the root object (role hierarchy applies)</li>
      *   <li>{@code authentication}: resolved to the root's
      *       {@link org.springframework.security.access.expression.SecurityExpressionRoot#getAuthentication()},
-     *       the logged-in user from the SecurityContext. A fixed name, not a parameter we declare; no type
+     *       the logged-in user from the {@link org.springframework.security.core.context.SecurityContext SecurityContext}. A fixed name, not a parameter we declare; no type
      *       is visible here because SpEL resolves it at runtime (it is an
      *       {@link org.springframework.security.core.Authentication})</li>
      *   <li>{@code #id}: this method's parameter {@code id}</li>
