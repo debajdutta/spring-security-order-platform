@@ -12,6 +12,7 @@ import io.github.debajdutta.orderservice.order.repository.OrderRepository;
 import io.github.debajdutta.orderservice.order.repository.OrderSpecifications;
 import io.github.debajdutta.orderservice.security.DataScope;
 import io.github.debajdutta.orderservice.security.DataScopeProvider;
+import io.github.debajdutta.orderservice.security.MaskingPolicy;
 import io.github.debajdutta.orderservice.security.OrderAccessDeniedHandler;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,7 +29,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 
 /**
  * Business logic for orders. Controllers stay thin; transactions and rules live here.
@@ -42,6 +42,8 @@ import java.util.stream.Collectors;
  *   - Data-level access: which orders the caller may see at all, by region ({@link DataScopeProvider}).
  *     Lists filter in the query ({@link #list}); {@link #recent} and {@link #bulkConfirm} demonstrate
  *     {@link PostFilter @PostFilter} and {@link PreFilter @PreFilter} and their limits.
+ *   - Field-level access: every response is built by {@link OrderResponseMapper}, which masks the customer's name for
+ *     callers who may not see it ({@link MaskingPolicy}); sorting the list by it is refused for them.
  */
 @Slf4j
 @Service
@@ -52,6 +54,8 @@ public class OrderService {
     private final OrderRepository repository;
     private final CurrentActorProvider actorProvider;
     private final DataScopeProvider dataScope;
+    private final OrderResponseMapper responses;
+    private final MaskingPolicy masking;
 
     /**
      * Changing an order: in the caller's regions (else 404), and theirs unless ADMIN (else 403).
@@ -66,6 +70,9 @@ public class OrderService {
      * An ADMIN sees all regions; a caller without grants gets an empty page (no query: {@code IN ()} is invalid SQL).
      */
     public Page<OrderResponse> list(OrderStatus status, Pageable pageable) {
+        if (pageable.getSort().getOrderFor("customerName") != null) {
+            masking.checkMayQueryCustomer();   // sorting by a field the caller sees masked would reveal it
+        }
         DataScope scope = dataScope.current();
         if (!scope.unrestricted() && scope.regions().isEmpty()) {
             log.debug("Listing orders for {}: no regions granted, empty page", actorProvider.currentActor());
@@ -79,7 +86,7 @@ public class OrderService {
             conditions.add(OrderSpecifications.inRegions(scope.regions()));
         }
         log.debug("Listing orders for {} within {}", actorProvider.currentActor(), scope);
-        return repository.findAll(Specification.allOf(conditions), pageable).map(OrderResponse::from);
+        return responses.toResponses(repository.findAll(Specification.allOf(conditions), pageable));
     }
 
     /**
@@ -93,8 +100,7 @@ public class OrderService {
      */
     @PostFilter("@dataScope.current().allows(filterObject.region())")
     public List<OrderResponse> recent() {
-        return repository.findTop10ByOrderByIdDesc().stream().map(OrderResponse::from)
-                .collect(Collectors.toCollection(ArrayList::new));
+        return responses.toResponses(repository.findTop10ByOrderByIdDesc());
     }
 
     /**
@@ -129,7 +135,7 @@ public class OrderService {
     @PostAuthorize("@dataScope.current().allows(returnObject.region())")
     @HandleAuthorizationDenied(handlerClass = OrderAccessDeniedHandler.class)
     public OrderResponse get(Long id) {
-        return OrderResponse.from(findOrThrow(id));
+        return responses.toResponse(findOrThrow(id));
     }
 
     /** Only in one of the caller's regions; otherwise 403 (the region is the caller's own input: nothing is hidden). */
@@ -140,7 +146,7 @@ public class OrderService {
                 actorProvider.currentActor());
         Order saved = repository.save(order);
         log.info("Created order id={} region={} by={}", saved.getId(), saved.getRegion(), saved.getCreatedBy());
-        return OrderResponse.from(saved);
+        return responses.toResponse(saved);
     }
 
     @Transactional
@@ -159,7 +165,7 @@ public class OrderService {
         order.setUpdatedBy(actorProvider.currentActor());
         // The entity is managed, so changes would flush at commit anyway; flushing now
         // makes the response carry the incremented version and updatedAt.
-        return OrderResponse.from(repository.saveAndFlush(order));
+        return responses.toResponse(repository.saveAndFlush(order));
     }
 
     /**
@@ -211,7 +217,7 @@ public class OrderService {
         order.setStatus(target);
         order.setUpdatedBy(actorProvider.currentActor());
         log.info("Order id={} status {} -> {}", id, current, target);
-        return OrderResponse.from(repository.saveAndFlush(order));
+        return responses.toResponse(repository.saveAndFlush(order));
     }
 
     @Transactional

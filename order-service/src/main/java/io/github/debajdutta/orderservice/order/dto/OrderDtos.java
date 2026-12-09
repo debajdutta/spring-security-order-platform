@@ -1,6 +1,5 @@
 package io.github.debajdutta.orderservice.order.dto;
 
-import io.github.debajdutta.orderservice.order.domain.Order;
 import io.github.debajdutta.orderservice.order.domain.OrderStatus;
 import io.github.debajdutta.orderservice.order.domain.Region;
 import jakarta.validation.constraints.DecimalMin;
@@ -44,6 +43,7 @@ public final class OrderDtos {
     public record UpdateStatusRequest(@NotNull OrderStatus status) {
     }
 
+    /** Built by OrderResponseMapper, which masks the customer's name for callers who may not see it (MaskingPolicy). */
     public record OrderResponse(
             Long id,
             String customerName,
@@ -58,12 +58,5 @@ public final class OrderDtos {
             String updatedBy,
             Instant createdAt,
             Instant updatedAt) {
-
-        public static OrderResponse from(Order o) {
-            return new OrderResponse(
-                    o.getId(), o.getCustomerName(), o.getProduct(), o.getQuantity(),
-                    o.getUnitPrice(), o.getTotalAmount(), o.getStatus(), o.getRegion(), o.getVersion(),
-                    o.getCreatedBy(), o.getUpdatedBy(), o.getCreatedAt(), o.getUpdatedAt());
-        }
     }
 }

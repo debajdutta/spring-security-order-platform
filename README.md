@@ -123,6 +123,7 @@ and the auth-server in `auth-server/`.
 | `phase5-step2` | Admin API for region grants (`/api/v1/admin/region-grants`, ADMIN + `orders.write`, `@PreAuthorize` again in the service): view, replace, remove; a change counts on the caller's next request; audit line per change; Terraform puts the Entra users' identities into the generated Postman environment so an admin can grant them regions | Postman *Admin – region grants (as ada)*, then paige's *Who am I* with the same token | [step 5.2](https://github.com/debajdutta/spring-security-order-platform/compare/phase5-step1...phase5-step2) |
 | `phase5-step3` | Lists and search show only the caller's regions: a condition in the query (Spring Data JPA `Specification`, and in the search's JPQL), so paging and totals count only visible orders; no grants → empty list. Demonstrations of `@PostFilter` (`GET /orders/recent`) and `@PreFilter` (`POST /orders/bulk-confirm`) with their limits; README: which method-security annotation when | paige's list: only US orders (Postman checks each); `/recent` and `bulk-confirm` in Postman | [step 5.3](https://github.com/debajdutta/spring-security-order-platform/compare/phase5-step2...phase5-step3) |
 | `phase5-step4` | Single orders (OWASP API1, BOLA): outside your regions → 404, like a missing id (`@PostAuthorize` on reads, `@PreAuthorize` on changes, `@HandleAuthorizationDenied` decides 404 vs 403); ownership 403 inside; creating outside your regions → 403; WARN log per out-of-scope attempt | penn: the US order → 404 (GET and PATCH), creating in US → 403 | [step 5.4](https://github.com/debajdutta/spring-security-order-platform/compare/phase5-step3...phase5-step4) |
+| `phase5-step5` | Field-level access (OWASP API3): the customer's name masked for Readers in every response (DTO mapping through `MaskingPolicy`, role hierarchy aware); Readers may not filter or sort by it (403, WARN); personal data never in logs at any level; employees' identities stay visible | paige: `"customerName": "J*** D***"`, search by customer → 403; penn: full name | [step 5.5](https://github.com/debajdutta/spring-security-order-platform/compare/phase5-step4...phase5-step5) |
 
 Notes for older tags:
 - **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
@@ -151,7 +152,8 @@ Notes for older tags:
   - [x] Step 5.2: admin API for region grants (changes count on the next request, audit log)
   - [x] Step 5.3: lists and search filtered in the query (Specification); `@PreFilter` / `@PostFilter` demonstrations
   - [x] Step 5.4: out-of-scope single orders → 404 (`@PostAuthorize`, `@HandleAuthorizationDenied`), create outside → 403
-  - [ ] Field masking (DTOs); access-matrix test; wrap-up
+  - [x] Step 5.5: field-level access: customer name masked for Readers (DTOs), no filtering/sorting on it
+  - [ ] Access-matrix test; wrap-up
 - [ ] *Side track (planned): business rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer
 - [ ] auth-server persistence: users, clients and authorizations in a database; a persistent signing key
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)

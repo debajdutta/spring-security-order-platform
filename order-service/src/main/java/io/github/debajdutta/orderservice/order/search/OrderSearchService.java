@@ -2,6 +2,7 @@ package io.github.debajdutta.orderservice.order.search;
 
 import io.github.debajdutta.orderservice.security.DataScope;
 import io.github.debajdutta.orderservice.security.DataScopeProvider;
+import io.github.debajdutta.orderservice.security.MaskingPolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -21,8 +22,12 @@ class OrderSearchService {
     private final OrderSearchQuery query;
     private final OrderSearchResponseMapper responseMapper;
     private final DataScopeProvider dataScope;
+    private final MaskingPolicy masking;
 
     public OrderSearchResponse search(OrderSearchRequest request) {
+        if (request.customer() != null || "customer".equalsIgnoreCase(request.orderBy())) {
+            masking.checkMayQueryCustomer();   // filtering/sorting by a field the caller sees masked would reveal it
+        }
         DataScope scope = dataScope.current();
         OrderSearchCriteria criteria = requestMapper.toCriteria(request)    // 1. take & map (400 if invalid)
                 .withRegions(scope.unrestricted() ? null : scope.regions());  //    + the caller's regions, never from the request

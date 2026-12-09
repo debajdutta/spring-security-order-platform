@@ -381,7 +381,7 @@ and works the same for both token issuers.
 | Admins manage grants through an admin API; a change counts on the caller's next request | 5.2 ✅ |
 | Lists and search show only the caller's regions (filtered in the query: paging and totals stay right) | 5.3 ✅ |
 | A single order outside your regions → **404** (its existence isn't revealed); creating outside → 403 | 5.4 ✅ |
-| The customer's name is masked for Readers | 5.5 |
+| The customer's name is masked for Readers | 5.5 ✅ |
 
 **Why grants live in the database, not the token.** The token says who you are and your coarse role (READER,
 WRITER, ADMIN; ADMIN short-circuits to all regions). Which regions you may see is a business entitlement that
@@ -504,6 +504,38 @@ no data, not 403: they may use the endpoint." Tests: `RegionFilteringIntegration
   on creating in US; *ada* deletes it at the end. Entra users need their grants first (5.2's Entra admin folder).
 - Tests: `SingleOrderAccessIntegrationTest` (404 body identical to a missing id, ownership 403 inside, ADMIN
   everywhere, no grants → 404, create outside → 403). Tests written before regions now give their callers an EU grant.
+
+**Step 5.5: field-level access, personal data (OWASP API3)**
+
+| | READER (paige; order-batch holds the Reader role) | WRITER, ADMIN |
+|---|---|---|
+| `customerName` in every order response (get, list, search, recent) | masked: `"J*** D***"` | full |
+| Filter search by `customer`, sort by customer (`orderBy=customer`, `sort=customerName`) | **403** | allowed |
+| `createdBy` / `updatedBy` | visible | visible |
+
+- **How:** field-level access with DTOs. `OrderResponseMapper` (and the search response mapper) build every response
+  through `MaskingPolicy`, which checks the caller's roles through the role hierarchy (ADMIN counts as WRITER). The
+  entity keeps the real value; only the response differs. Spring Security's alternative, `@AuthorizeReturnObject`
+  with `@HandleAuthorizationDenied` on a getter, proxies the returned object; Java records can't be proxied, so DTOs
+  are the natural fit here.
+- **Why filter and sort are blocked:** masking the output protects nothing if the hidden value can be queried. A
+  Reader trying `customer=a`, `an`, `ann`... (or sorting) could rebuild the names. Logged as WARN:
+  `Reader paige tried to filter or sort by customer -> 403`.
+- **Region-specific rules:** `MaskingPolicy` takes the order's region on purpose. Privacy rules often depend on role
+  and on where the data belongs (e.g. GDPR for EU customers: "EU names only for the creator and ADMIN"); that would be
+  one more condition there. Not built.
+- **What stays visible, and why:** `createdBy` / `updatedBy` are employees' identities. Masking them is an option for
+  production, but here they're what the ownership rules are about. The actor in logs (`by=penn`, `user=penn`) is not
+  masked either: "who did what" is the audit trail, and masking it in one line would protect nothing while the access
+  line shows it anyway. For Entra users it's already pseudonymous (`entra:<oid>`).
+- **Personal data never goes into logs, at any level (not even DEBUG/TRACE).** A log level is a runtime switch,
+  logs travel to central systems and outlive erasure requests, and DEBUG gets switched on in production to chase
+  problems. Logs carry identifiers (`order id=101`, `user=paige`); to see the real values in development, call the API
+  as penn or ada, or query the database. DEBUG says only that masking happened:
+  `Masked [customerName] for paige on 3 order(s)`.
+- Tests: `DataMaskingIntegrationTest` (masked everywhere for a Reader, full for Writer/Admin, Reader role of an app,
+  filter/sort → 403, the name never in the log), `MaskingPolicyTest`. Postman: paige's list checks the masking;
+  *paige cannot search by customer → 403*.
 
 ## Logging
 

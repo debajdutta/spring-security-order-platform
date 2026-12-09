@@ -205,7 +205,8 @@
                     "type": "text/javascript",
                     "exec": [
                       "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
-                      "pm.test(\"only US orders (data-level access)\", () => pm.response.json().content.forEach(o => pm.expect(o.region).to.eql(\"US\")));"
+                      "pm.test(\"only US orders (data-level access)\", () => pm.response.json().content.forEach(o => pm.expect(o.region).to.eql(\"US\")));",
+                      "pm.test(\"customer names masked (Reader)\", () => pm.response.json().content.forEach(o => pm.expect(o.customerName).to.include(\"***\")));"
                     ]
                   }
                 }
@@ -307,6 +308,43 @@
                   ]
                 },
                 "description": "@PostFilter demonstration: the 10 newest orders of all regions are loaded, then those outside paige's regions are removed. Often fewer than 10, sometimes none: filtering after loading, see README."
+              }
+            },
+            {
+              "name": "paige cannot search by customer -> 403",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"status 403\", () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/search?customer=a",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    "search"
+                  ],
+                  "query": [
+                    {
+                      "key": "customer",
+                      "value": "a"
+                    }
+                  ]
+                },
+                "description": "paige sees customer names masked; filtering (or sorting) by them would reveal them, so it's refused. Log: WARN Reader paige tried to filter or sort by customer -> 403."
               }
             }
           ]
