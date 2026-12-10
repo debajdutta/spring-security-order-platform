@@ -39,8 +39,8 @@ There is no GitHub remote, so nothing leaves the machine unless you add one late
 | Step | Adds | Angular concepts | Status |
 |---|---|---|---|
 | 1.0 | Nothing: a tour of what `ng new` created | Project structure, how the app starts, the CLI | ✅ |
-| 1.1 | Own shell instead of the welcome page; a `Header` component | Components, templates, bindings, `@for` | next |
-| 1.2 | Four pages, the route table, links | Routing, lazy loading, wildcard route, active link | |
+| 1.1 | Own shell instead of the welcome page; a `Header` component | Components, templates, bindings, `@for` | ✅ |
+| 1.2 | Four pages, the route table, links | Routing, lazy loading, wildcard route, active link | next |
 | 1.3 | A `Logger` service | Services, dependency injection, `inject()` | |
 | 1.4 | Settings, dev-server proxy, `HttpClient`, order-service health badge | HTTP, Observables and RxJS, signals, proxy | |
 | 1.5 | HTTP logging interceptor, page titles and navigation logs | Interceptors, replacing a framework service | |
@@ -123,3 +123,90 @@ created → `App` renders into `<app-root>` → the router reads the URL; with n
 2. Run `npm test`: the second spec now **fails** ("Expected 'Hello, Orders UI' to contain 'Hello, orders-ui'").
    That's your first red test.
 3. Change it back (or `git restore src/app/app.ts`): green again.
+
+---
+
+## 1.1 Our own shell and a `Header` component
+
+**What and why.** The welcome page goes; the app gets the frame every later step fills in: a header on top, the
+page below. The header is our first own component, and it shows the three ways data moves through a component:
+an **input** from the parent, an **output** back to the parent, and its own **state**.
+
+**How the header was created**
+
+```bash
+npx ng generate component layout/header      # short: npx ng g c layout/header
+# add --dry-run to see what it would create without writing anything
+```
+
+The CLI creates four files in `src/app/layout/header/`: `header.ts` (the class), `header.html` (the template),
+`header.scss` (its styles) and `header.spec.ts` (a test). They were then filled in.
+
+**Files**
+
+| File | Change | What to look at |
+|---|---|---|
+| `src/app/layout/header/header.ts` | new | `@Component` metadata (`selector`, `imports`, `templateUrl`, `styleUrl`, `changeDetection`); `appName = input.required<string>()`; `navigate = output<string>()`; `links` array (data, not HTML); `selected = signal(...)`; `select()` method |
+| `src/app/layout/header/header.html` | new | `{{ appName() }}` interpolation; `@for (...; track link.path)`; `(click)="select(link)"` event binding; `[class.active]="..."` class binding |
+| `src/app/layout/header/header.scss` | new | Styles scoped to the header (SCSS nesting: `&:hover`, `&.active`) |
+| `src/app/layout/header/header.spec.ts` | new | Generated test, plus: the name shows; a click highlights the link and emits its path |
+| `src/app/app.ts` | changed | `Header` added to `imports`; the `title` signal replaced by `currentPage`; `onNavigate()` handles the header's output; `OnPush` |
+| `src/app/app.html` | replaced | 344 lines of welcome page → `<app-header appName="Orders UI" (navigate)="onNavigate($event)" />`, a line showing the chosen page, and `<router-outlet />` |
+| `src/app/app.scss` | changed | Centres the page content |
+| `src/styles.scss` | changed | Global reset and font |
+| `src/app/app.spec.ts` | changed | "should render title" replaced (no more `<h1>`); new tests: header shows the name; clicking a link updates the page text |
+
+**Try it**
+
+```bash
+npm start      # http://localhost:4200
+npm test       # 6 specs, 0 failures
+```
+
+**What you should see**
+
+- A dark bar with "Orders UI" and three buttons; **Orders** is blue.
+- Click **New order**: it turns blue, and the line below says `Selected page: /orders/new`. The URL doesn't change
+  yet: there's no routing until 1.2.
+- DevTools → Elements: `<app-root>` contains `<app-header>` and `<main>`. The component tags stay in the page.
+
+**How it runs**
+
+`App`'s template contains `<app-header appName="Orders UI" ...>` → Angular finds `Header` (listed in `App`'s
+`imports`, matched by its `selector`) → creates it and sets the `appName` input → the header template renders the
+name and loops over `links` → a click calls `select()` → `selected` changes (the highlight moves) and `navigate`
+emits the path → `App.onNavigate($event)` sets `currentPage` → the line in `<main>` updates. Only the parts that read
+a changed signal re-render.
+
+**Template syntax in one table**
+
+| Syntax | Name | Direction | Example here |
+|---|---|---|---|
+| `{{ expr }}` | Interpolation | class → screen (text) | `{{ appName() }}` |
+| `[prop]="expr"` | Property binding | class → element property / child input | `[class.active]="selected() === link.path"` |
+| `(event)="stmt"` | Event binding | screen → class | `(click)="select(link)"`, `(navigate)="onNavigate($event)"` |
+| `[(ngModel)]="x"` | Two-way binding | both | comes with forms in step 2 |
+| `@for / @if / @switch` | Built-in control flow | | `@for (link of links; track link.path)` |
+
+**How to explain it in an interview**
+
+- **Component = class + template + styles,** wired by `@Component`. The `selector` is the HTML tag parents use; a
+  standalone component lists in `imports` every component it uses in its template.
+- **Parent → child with inputs, child → parent with outputs.** `input.required<string>()` and `output<string>()`
+  are the signal-based API (stable since Angular 19/20). *Older:* `@Input() appName!: string;` and
+  `@Output() navigate = new EventEmitter<string>();`. Both are still common in existing code.
+- **Local state in a signal:** `selected.set(...)` updates exactly the bindings that read `selected()`.
+- **OnPush:** the component re-renders only when an input changes, one of its template events fires, or a signal it
+  reads changes. Zoneless apps work this way anyway; setting it makes the intent explicit.
+- **`track` in `@for`** lets Angular keep the existing DOM element for an item instead of rebuilding the list.
+  *Older:* `*ngFor="let link of links; trackBy: trackByPath"` (trackBy was optional, `track` is required).
+- **Styles are scoped** (view encapsulation): Angular adds a unique attribute to the component's elements and
+  rewrites its CSS selectors, so `.nav` in the header can't style anything else.
+
+**Exercise**
+
+1. Add `{ path: '/help', label: 'Help' }` to `links`: a fourth button appears, no HTML change.
+2. In `app.html` remove `appName="Orders UI"`: the build fails with *Required input 'appName' from component Header
+   must be specified*. That's what `input.required` buys you. Put it back.
+3. Change it to `[appName]="'Orders ' + currentPage()"` and click around: the title follows the selection, because
+   `[ ]` evaluates an expression and the input re-renders when the signal changes.

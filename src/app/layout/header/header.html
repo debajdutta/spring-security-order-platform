@@ -1,0 +1,18 @@
+<header class="header">
+  <!-- Interpolation: {{ }} writes a value as text. appName is a signal input, so it is called: appName() -->
+  <span class="brand">{{ appName() }}</span>
+
+  <nav class="nav">
+    <!-- @for repeats the block for each item. track tells Angular how to recognise an item between renders. -->
+    @for (link of links; track link.path) {
+      <!--
+        (click)="..."           event binding: run a method when the user clicks
+        [class.active]="..."    class binding: add the CSS class 'active' while the expression is true
+        type="button"           a plain button, not a form submit
+      -->
+      <button type="button" [class.active]="selected() === link.path" (click)="select(link)">
+        {{ link.label }}
+      </button>
+    }
+  </nav>
+</header>
