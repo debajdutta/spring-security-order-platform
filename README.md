@@ -99,8 +99,8 @@ app and the tests, then commit.
 | 1.2 | Four pages, the route table, links | Routing, lazy loading, wildcard route, active link | ✅ |
 | 1.3 | A `Logger` service | Services, dependency injection, `inject()` | ✅ |
 | 1.4 | Settings, dev-server proxy, `HttpClient`, order-service health badge | HTTP, Observables and RxJS, signals, proxy | ✅ |
-| 1.5 | HTTP logging interceptor, page titles and navigation logs | Interceptors, replacing a framework service | next |
-| 1.6 | Tests for all of the above | Jasmine, Karma, `TestBed`, mocking HTTP, spies | |
+| 1.5 | HTTP logging interceptor, page titles and navigation logs | Interceptors, replacing a framework service | ✅ |
+| 1.6 | Tests for all of the above | Jasmine, Karma, `TestBed`, mocking HTTP, spies | next |
 | 2 | Orders: API service, Who am I, order list, create form, error messages | Models, Reactive Forms, error handling | |
 | 3 | Sign-in with Entra (Terraform app registration, MSAL, guard) | Guards, auth interceptor, OAuth 2.0 in a SPA | |
 | 4 | Tests for steps 2 and 3 | Testing components, forms, guards | |
@@ -626,4 +626,105 @@ lighter NgRx SignalStore; the idea is the same: one place owns the state, compon
 
 ```bash
 git add -A && git commit -m "1.4 http, proxy and health badge"
+```
+
+---
+
+## 1.5 Logging every HTTP call and every page: an interceptor and a `TitleStrategy`
+
+**What and why.** Two kinds of logging that shouldn't be repeated in every service and page: **every HTTP call**
+(method, URL, status, duration) and **every navigation** (which page, which URL). Both hook into Angular at a
+single point. The HTTP one is an **interceptor**, a function every `HttpClient` call passes through. The
+navigation one replaces a framework service, the router's **`TitleStrategy`**, which also formats the tab title.
+This answers 1.4's question "why does New order log nothing?" without touching the pages.
+
+**How the files were created**
+
+```bash
+npx ng generate interceptor core/http/logging    # logging-interceptor.ts + logging-interceptor.spec.ts
+```
+
+`core/routing/app-title-strategy.ts` and its spec are written by hand (no generator for it).
+
+**Files**
+
+| File | Change | What to look at |
+|---|---|---|
+| `src/app/core/http/logging-interceptor.ts` | new (CLI) | `HttpInterceptorFn = (req, next) => next(req).pipe(...)`; `inject(Logger)` inside a function; `tap({ next, error })` to watch the response; `HttpEventType.Response`; `finalize` for cancelled calls. Logs method + URL only, never headers or bodies |
+| `src/app/core/http/logging-interceptor.spec.ts` | new (CLI) | Registers the interceptor like the app does; 200 → INFO, 403 → WARN, unsubscribe → "cancelled", a token header never reaches the log |
+| `src/app/core/routing/app-title-strategy.ts` | new | `extends TitleStrategy`; `updateTitle(snapshot)`; `buildTitle(snapshot)` reads the route's `title`; `Title.setTitle(...)`; one INFO line per navigation |
+| `src/app/core/routing/app-title-strategy.spec.ts` | new | Tab title becomes "New order \| Orders UI"; `/me` logs `Navigated to /me (Who am I)` |
+| `src/app/app.config.ts` | changed | `provideHttpClient(withInterceptors([loggingInterceptor]))`; `{ provide: TitleStrategy, useClass: AppTitleStrategy }` |
+
+**Try it**
+
+```bash
+npm start      # no restart needed this time: only code changed, not angular.json or the proxy
+npm test       # 29 specs, 0 failures
+```
+
+**What you should see** (Console, Verbose on)
+
+```
+[orders-ui] ... INFO  app        Started
+[orders-ui] ... DEBUG health     Checking /actuator/health
+[orders-ui] ... DEBUG http       GET /actuator/health ...
+[orders-ui] ... INFO  router     Navigated to /orders (Orders)
+[orders-ui] ... DEBUG orders     Orders page created
+[orders-ui] ... INFO  http       GET /actuator/health -> 200 (18 ms)
+[orders-ui] ... INFO  health     order-service is up (through the dev-server proxy)
+```
+
+- Click **New order**: `INFO  router     Navigated to /orders/new (New order)` and the tab says
+  **New order | Orders UI**.
+- Stop order-service and click the badge: `WARN  http       GET /actuator/health -> 500 (...)` followed by the health
+  service's own WARN. Start it again, click: 200.
+- The order of the lines shows that the HTTP call is **asynchronous**: the router finishes and the page is created
+  while the request is still on its way.
+
+**How it runs**
+
+- **HTTP:** `BackendHealth` calls `http.get(...)` → `HttpClient` builds an `HttpRequest` → passes it to the first
+  interceptor, `loggingInterceptor(req, next)` → it logs "...", then calls `next(req)` (the next interceptor, or
+  the real backend when it's the last) → the response travels back through the same `pipe`, where `tap` logs the
+  status → `BackendHealth`'s `map` gets the body. With several interceptors: requests go through them in list
+  order, responses come back in reverse order.
+- **Navigation:** the router finishes a navigation → asks DI for `TitleStrategy` → gets our `AppTitleStrategy`
+  (because of the `useClass` provider) → calls `updateTitle(snapshot)` → we build the title from the route's
+  `title`, set it and log.
+
+**How to explain it in an interview**
+
+- **Interceptors** are the place for cross-cutting HTTP concerns: adding the auth token (step 3), logging and
+  timing, mapping errors to messages (step 2), retries, a loading spinner, caching. Requests are **immutable**, so
+  an interceptor that changes one uses `req.clone({ setHeaders: {...} })`.
+- **Functional vs class-based:** `HttpInterceptorFn` + `withInterceptors([...])` (Angular 15+, the default now).
+  *Older:* `@Injectable() class X implements HttpInterceptor { intercept(req, next) {...} }` registered with
+  `{ provide: HTTP_INTERCEPTORS, useClass: X, multi: true }` (still supported via `withInterceptorsFromDi()`;
+  MSAL Angular's interceptor is this kind).
+- **Order matters:** listed order on the way out, reverse on the way back. Put the logger first to time the
+  whole chain.
+- **`tap` vs `map`:** `tap` looks at values without changing them (logging); `map` changes them. **`finalize`**
+  runs on complete, error **or** unsubscribe.
+- **Replacing a framework service through DI:** `{ provide: TitleStrategy, useClass: AppTitleStrategy }`. The
+  router asks for `TitleStrategy` and gets ours, without knowing it. The same pattern swaps `ErrorHandler`
+  (global error handling), `RouteReuseStrategy`, `HttpBackend` in tests, and so on.
+- **What not to log in the browser:** tokens, headers, bodies, customer data. Anyone with DevTools can read the
+  console, and in production these logs may be shipped to a monitoring tool.
+
+**Exercise**
+
+1. In `app.config.ts` remove `withInterceptors([loggingInterceptor])` (leave `provideHttpClient()`): the `http` lines
+   disappear, everything else still works. Put it back.
+2. In the interceptor, before `return next(req)...`, add
+   `req = req.clone({ setHeaders: { 'X-Request-Id': crypto.randomUUID() } });` and look at the request headers in
+   the Network tab: the header is there, and order-service ignores it. That's how step 3 attaches the token.
+   Remove it again.
+3. In `app.routes.ts` delete the `title` of the `me` route: the tab shows just **Orders UI** and the log says
+   `(no title)`. Put it back.
+
+**Commit**
+
+```bash
+git add -A && git commit -m "1.5 logging interceptor and title strategy"
 ```
