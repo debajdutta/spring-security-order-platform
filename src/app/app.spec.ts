@@ -1,20 +1,23 @@
+import { Location } from '@angular/common';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { App } from './app';
+import { routes } from './app.routes';
 
 describe('App', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [App],
+      providers: [provideRouter(routes)], // the real route table
     }).compileComponents();
   });
 
   it('should create the app', () => {
     const fixture = TestBed.createComponent(App);
-    const app = fixture.componentInstance;
-    expect(app).toBeTruthy();
+    expect(fixture.componentInstance).toBeTruthy();
   });
 
-  // Replaces the starter's "should render title" test: the welcome page and its <h1> are gone.
   it('renders the header with the app name', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
@@ -22,14 +25,27 @@ describe('App', () => {
     expect(compiled.querySelector('app-header .brand')?.textContent).toContain('Orders UI');
   });
 
-  it('shows the page chosen in the header', async () => {
+  // RouterTestingHarness navigates like a user typing a URL and waits until the (lazy) page has rendered.
+  it('shows the New order page and highlights its link at /orders/new', async () => {
+    const harness = await RouterTestingHarness.create();
     const fixture = TestBed.createComponent(App);
+    await harness.navigateByUrl('/orders/new');
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
 
-    compiled.querySelectorAll<HTMLButtonElement>('app-header button')[2].click(); // "Who am I"
-    await fixture.whenStable();
+    expect(compiled.querySelector('main h2')?.textContent).toBe('New order');
+    expect(compiled.querySelector('.nav a.active')?.textContent?.trim()).toBe('New order');
+  });
 
-    expect(compiled.querySelector('main')?.textContent).toContain('/me');
+  it('redirects the root URL to /orders', async () => {
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/');
+    expect(TestBed.inject(Location).path()).toBe('/orders');
+  });
+
+  it('shows "Page not found" for an unknown URL', async () => {
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/nonsense');
+    expect(harness.routeNativeElement?.textContent).toContain('Page not found');
   });
 });

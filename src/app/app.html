@@ -1,11 +1,7 @@
-<!--
-  Parent -> child: appName="Orders UI" sets the header's input (a fixed string, so no [ ] needed;
-  [appName]="someExpression" would evaluate an expression instead).
-  Child -> parent: (navigate)="onNavigate($event)" runs when the header emits; $event is the emitted path.
--->
-<app-header appName="Orders UI" (navigate)="onNavigate($event)" />
+<!-- Parent -> child: appName="Orders UI" sets the header's input. -->
+<app-header appName="Orders UI" />
 
 <main class="content">
-  <p>Selected page: <strong>{{ currentPage() }}</strong> (the router replaces this in step 1.2)</p>
+  <!-- The router renders the page for the current URL here (see app.routes.ts). -->
   <router-outlet />
 </main>

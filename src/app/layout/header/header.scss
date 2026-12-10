@@ -11,20 +11,19 @@
 
 .brand {
   font-weight: 600;
+  color: inherit;
+  text-decoration: none;
 }
 
 .nav {
   display: flex;
   gap: 4px;
 
-  button {
+  a {
     padding: 6px 12px;
-    border: none;
     border-radius: 6px;
-    background: transparent;
     color: #d1d5db;
-    font: inherit;
-    cursor: pointer;
+    text-decoration: none;
 
     &:hover {
       background: #374151;
