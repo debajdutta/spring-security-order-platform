@@ -4,6 +4,7 @@ import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { App } from './app';
 import { routes } from './app.routes';
+import { Logger } from './core/logging/logger';
 
 describe('App', () => {
   beforeEach(async () => {
@@ -47,5 +48,16 @@ describe('App', () => {
     const harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/nonsense');
     expect(harness.routeNativeElement?.textContent).toContain('Page not found');
+  });
+
+  it('logs "Started" once when the app starts', () => {
+    // Replace the real Logger with a spy object: the component gets it through DI and never knows the difference.
+    const logger = jasmine.createSpyObj<Logger>('Logger', ['debug', 'info', 'warn', 'error']);
+    TestBed.overrideProvider(Logger, { useValue: logger });
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges(); // first change detection runs ngOnInit
+
+    expect(logger.info).toHaveBeenCalledOnceWith('app', 'Started');
   });
 });

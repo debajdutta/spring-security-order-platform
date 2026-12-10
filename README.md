@@ -19,6 +19,60 @@ npm run build        # ng build: production build into dist/orders-ui
 npx ng generate ...  # create components, services etc. (short: npx ng g c <path>)
 ```
 
+## What runs when you type `npm start` and `npm test`
+
+### The dev server: `ng serve` = esbuild + Vite
+
+`ng serve` keeps running until you stop it (**Control + C** in its terminal, not Cmd + C). It does two jobs:
+
+| Tool | Job |
+|---|---|
+| **esbuild** (inside `@angular/build`) | Compiles TypeScript and templates into JavaScript bundles, very fast. Prints the chunk table ("Initial chunk files", "Lazy chunk files") |
+| **Vite** | The development web server on `http://localhost:4200`: serves the bundles from memory, returns `index.html` for any page URL (so reloading `/me` works), forwards API calls through the proxy (step 1.4), and **live-reloads** the page when you save |
+
+Live reload works through a small **Vite client script** that the dev server adds to the page. It opens a
+**WebSocket** back to the server; after a rebuild the server sends a message and the page reloads (or swaps the
+changed styles in place). That's what these console lines are:
+
+```
+[vite] connecting...
+[vite] connected.
+```
+
+None of this exists in a production build: `ng build` writes static files to `dist/orders-ui/browser/`, which any
+web server (nginx, a CDN, Azure Static Web Apps) can serve, with no Vite client and no WebSocket.
+
+Other lines you'll see in the browser console:
+
+| Line | Meaning |
+|---|---|
+| `Angular is running in development mode.` | Dev mode: extra checks (e.g. it runs change detection twice to catch bindings that change while being checked) and readable error messages. A production build turns these off |
+| `logger.ts:57` next to our lines | The file and line that called `console.*`. Click it to open the code in **Sources**. It shows your TypeScript, not the compiled JavaScript, thanks to **source maps** (made in development builds) |
+
+### The terminals
+
+| Command | Runs until | Output goes to |
+|---|---|---|
+| `npm start` (`ng serve`) | Control + C | **Terminal:** build results, rebuilds, proxy errors. **Browser console:** everything your app logs |
+| `npm test` (`ng test`) | Control + C (closing Karma's Chrome doesn't stop it: Karma just opens a new one) | **Terminal and Karma's Chrome:** test results. Karma also copies the test browser's console into the terminal, which is why app log lines appear there during tests |
+| `npx ng test --watch=false` | Finishes by itself | Runs the tests once and closes Chrome (what a CI pipeline does) |
+
+In VS Code use a split terminal (the split icon on the terminal panel): `npm start` on one side, `npm test` on the
+other, and a third terminal (**+**) for git. If a run was started from a VS Code task (Terminal → Run Task, the npm
+Scripts panel or F5), stop it with **Terminal → Terminate Task** or the trash-can icon. Anything left over:
+`pkill -f "ng test"`.
+
+### Browser DevTools (where the app's logs are)
+
+- Open: **Cmd + Option + J** (straight to Console), **Cmd + Option + I**, right-click → **Inspect**, or
+  View → Developer → Developer Tools.
+- **DEBUG lines** are hidden by default: in the Console's **Default levels** dropdown (right end of the filter
+  bar) tick **Verbose**.
+- Only our lines: type `orders-ui` in **Filter**.
+- See who called the logger: right-click `logger.ts` → **Add script to ignore list**; Chrome then shows the calling
+  file (`app.ts`, `order-list.ts`).
+- **Network** tab: every HTTP call (from 1.4) and the lazy page chunks (from 1.2).
+
 ## Local git (optional, nothing is pushed)
 
 `ng new` already ran `git init` and made a first commit (`initial commit`), on this Mac only. Using it is optional,
@@ -43,8 +97,8 @@ app and the tests, then commit.
 | 1.0 | Nothing: a tour of what `ng new` created | Project structure, how the app starts, the CLI | ✅ |
 | 1.1 | Own shell instead of the welcome page; a `Header` component | Components, templates, bindings, `@for` | ✅ |
 | 1.2 | Four pages, the route table, links | Routing, lazy loading, wildcard route, active link | ✅ |
-| 1.3 | A `Logger` service | Services, dependency injection, `inject()` | next |
-| 1.4 | Settings, dev-server proxy, `HttpClient`, order-service health badge | HTTP, Observables and RxJS, signals, proxy | |
+| 1.3 | A `Logger` service | Services, dependency injection, `inject()` | ✅ |
+| 1.4 | Settings, dev-server proxy, `HttpClient`, order-service health badge | HTTP, Observables and RxJS, signals, proxy | next |
 | 1.5 | HTTP logging interceptor, page titles and navigation logs | Interceptors, replacing a framework service | |
 | 1.6 | Tests for all of the above | Jasmine, Karma, `TestBed`, mocking HTTP, spies | |
 | 2 | Orders: API service, Who am I, order list, create form, error messages | Models, Reactive Forms, error handling | |
@@ -335,4 +389,107 @@ In production this is the "fallback to index.html" rule on the web server.
 
 ```bash
 git add -A && git commit -m "1.2 routing"
+```
+
+---
+
+## 1.3 A `Logger` service: services and dependency injection
+
+**What and why.** Components should show things; shared work (logging now, calling the API in step 2) belongs in
+**services**, which any component can ask for. This step adds the app's logger, so every log line has the same shape
+and one setting controls how much is written. It's also the place to learn how Angular's **dependency injection
+(DI)** hands out services and values.
+
+**How the service was created**
+
+```bash
+npx ng generate service core/logging/logger      # short: npx ng g s core/logging/logger
+```
+
+The CLI creates `logger.ts` (a class with `@Injectable({ providedIn: 'root' })`) and `logger.spec.ts`.
+
+**Files**
+
+| File | Change | What to look at |
+|---|---|---|
+| `src/app/core/logging/logger.ts` | new (CLI) | `@Injectable({ providedIn: 'root' })`; methods `debug/info/warn/error(scope, message, ...details)`; the `LOG_LEVEL` **InjectionToken** with a default `factory`; `inject(LOG_LEVEL)` inside a service |
+| `src/app/core/logging/logger.spec.ts` | new (CLI) | Singleton check; the line format; overriding `LOG_LEVEL` to `'warn'` hides debug and info; `spyOn(console, ...)` |
+| `src/app/app.config.ts` | changed | `{ provide: LOG_LEVEL, useValue: 'debug' }`: the first provider we write ourselves |
+| `src/app/app.ts` | changed | `private readonly logger = inject(Logger)`; `ngOnInit()` logs `Started` |
+| `src/app/features/orders/order-list/order-list.ts` | changed | Logs in `ngOnInit` and `ngOnDestroy`, so you can watch the router create and destroy the page |
+| `src/app/app.spec.ts` | changed | New test: replaces the Logger with a spy (`TestBed.overrideProvider`) and checks `Started` is logged once |
+
+**Try it**
+
+```bash
+npm start      # http://localhost:4200, then open DevTools → Console
+npm test       # 17 specs, 0 failures
+```
+
+**What you should see** (DevTools → Console; in the level dropdown tick **Verbose** to see DEBUG lines)
+
+```
+[orders-ui] 15:42:07.118 INFO  app        Started
+[orders-ui] 15:42:07.131 DEBUG orders     Orders page created
+```
+
+- Click **New order**: `DEBUG orders     Orders page destroyed`. Click **Orders**: `created` again. The router
+  creates a new page component every time you open its URL and destroys it when you leave.
+- The time is UTC (from `toISOString()`), like the backend's logs, so the two line up.
+- In `app.config.ts` change `'debug'` to `'info'`, save: the DEBUG lines stop; `Started` is still there.
+
+**How DI works here**
+
+1. `App` runs `inject(Logger)`. Angular asks the **injector** for something registered under the key `Logger`.
+2. `Logger` says `providedIn: 'root'`, so the **root injector** (the app-wide one) creates it the first time it's
+   asked and keeps that instance.
+3. Creating it runs `inject(LOG_LEVEL)`. The root injector finds `{ provide: LOG_LEVEL, useValue: 'debug' }` in
+   `app.config.ts` (that overrides the token's default `factory`).
+4. `OrderList` later runs `inject(Logger)` and gets **the same instance**. One logger for the whole app.
+
+**Provider recipes** (the `{ provide: KEY, ... }` objects)
+
+| Recipe | Meaning | Where you'll see it |
+|---|---|---|
+| `useValue: x` | Always give this value | `LOG_LEVEL`; tests replacing a service with a spy |
+| `useClass: C` | Create an instance of `C` instead | 1.5: `{ provide: TitleStrategy, useClass: AppTitleStrategy }` |
+| `useFactory: () => ...` | Run a function to build the value (it can `inject()` other things) | The `factory` of an `InjectionToken` |
+| `useExisting: K` | Same instance as key `K` (an alias) | Rare; mention it if asked |
+
+**How to explain it in an interview**
+
+- **Why services:** keep components thin (template + UI state); put shared logic, data access and state in
+  services, which DI hands to whoever needs them. Easy to replace in tests.
+- **`providedIn: 'root'`:** one app-wide instance (singleton), created lazily, and tree-shakable (left out of the
+  build if unused). *Older:* listing the service in an `NgModule`'s `providers`, which wasn't tree-shakable.
+- **`inject()` vs constructor injection:** `inject(Logger)` in a field initialiser does the same as
+  `constructor(private logger: Logger) {}`. `inject()` also works in functions (guards, interceptors, factories)
+  where there's no constructor. It only works while Angular is creating something (an "injection context").
+- **Hierarchical injectors:** the root injector holds app-wide services; a component can list `providers: [...]` in
+  its `@Component` to get **its own** instance for itself and its children (e.g. state for one form). Lazy routes
+  can have their own `providers` too. Lookup walks up from the component to the root.
+- **`InjectionToken`:** a DI key for things that aren't classes (strings, config objects, functions).
+- **Lifecycle hooks:** `ngOnInit` (once, after inputs are set: start work here, not in the constructor),
+  `ngOnChanges` (inputs changed), `ngAfterViewInit` (the template's children exist), `ngOnDestroy` (clean up:
+  unsubscribe, clear timers). Modern alternative for clean-up: `inject(DestroyRef).onDestroy(...)` or
+  `takeUntilDestroyed()` for RxJS.
+- **Testing with DI:** `TestBed.overrideProvider(Logger, { useValue: spy })` or `providers: [{ provide: ..., useValue: ... }]`
+  swaps the real thing for a fake; the code under test doesn't change.
+
+**Exercise**
+
+1. **Hierarchical injectors.** In `order-list.ts` add this line to the `@Component({...})`:
+   `providers: [Logger, { provide: LOG_LEVEL, useValue: 'warn' }],` (and add `LOG_LEVEL` to the import from
+   `../../../core/logging/logger`). Reload: `INFO app Started` still shows, but the Orders page's DEBUG lines are
+   gone. The page now has **its own** Logger, created by its own injector with its own level; the rest of the app
+   still uses the root one. Remove the line again.
+2. Remove `@Injectable({ providedIn: 'root' })` from `Logger` (leave just `export class Logger`): the page stays blank and
+   the console shows an `NG0201` "No provider" error for `Logger`: nothing told the injector how to create it.
+   Put it back.
+3. In `app.config.ts` set `LOG_LEVEL` to `'warn'`: the console is silent. Back to `'debug'`.
+
+**Commit**
+
+```bash
+git add -A && git commit -m "1.3 logger service and DI"
 ```

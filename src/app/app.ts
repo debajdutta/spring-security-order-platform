@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
+import { Logger } from './core/logging/logger';
 import { Header } from './layout/header/header';
 
 /**
  * Root component: the shell every page sits in (header on top, the routed page below).
- * Step 1.2: no page state here any more; the router decides from the URL which page goes into <router-outlet>.
+ * Step 1.3: asks DI for the Logger and logs once when the app starts.
  */
 @Component({
   selector: 'app-root',
@@ -13,4 +14,12 @@ import { Header } from './layout/header/header';
   styleUrl: './app.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class App {}
+export class App implements OnInit {
+  /** inject() asks the injector for a Logger. Older style: constructor(private logger: Logger) {} */
+  private readonly logger = inject(Logger);
+
+  /** Lifecycle hook: runs once, after Angular has set the component's inputs and before the first render. */
+  ngOnInit(): void {
+    this.logger.info('app', 'Started');
+  }
+}
