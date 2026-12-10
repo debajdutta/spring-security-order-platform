@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
+import { BackendHealth } from '../../core/health/backend-health';
 
 /** One entry in the navigation bar. An interface describes the shape of an object; it disappears at runtime. */
 export interface NavLink {
@@ -8,12 +9,11 @@ export interface NavLink {
 }
 
 /**
- * The top bar: application name and navigation links.
+ * The top bar: application name, navigation links and the order-service status badge.
  * Created with `npx ng generate component layout/header` (4 files: .ts, .html, .scss, .spec.ts), then filled in.
  *
- * Step 1.2: the links are router links. The URL is now the single source of truth for "which page is open",
- * so the `selected` signal, the `select()` method and the `navigate` output from step 1.1 are gone:
- * routerLink changes the URL, routerLinkActive highlights the link that matches it.
+ * Step 1.4: the badge reads the BackendHealth service's status signal. The header doesn't know how the status is
+ * found out; it only displays it, and a click asks the service to check again.
  */
 @Component({
   selector: 'app-header',
@@ -25,6 +25,9 @@ export interface NavLink {
 export class Header {
   /** Required input: the parent must set it, or the template compiler reports an error. Read as appName(). */
   readonly appName = input.required<string>();
+
+  /** protected: the template may use it; other classes may not. */
+  protected readonly health = inject(BackendHealth);
 
   /** Data for the menu. Adding a page later means adding a line here (and a route), not more HTML. */
   protected readonly links: NavLink[] = [

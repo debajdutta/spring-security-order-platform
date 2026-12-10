@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
+import { BackendHealth } from './core/health/backend-health';
 import { Logger } from './core/logging/logger';
 import { Header } from './layout/header/header';
 
 /**
  * Root component: the shell every page sits in (header on top, the routed page below).
- * Step 1.3: asks DI for the Logger and logs once when the app starts.
+ * Step 1.4: checks once at start-up whether order-service is reachable; the header shows the result.
  */
 @Component({
   selector: 'app-root',
@@ -17,9 +18,11 @@ import { Header } from './layout/header/header';
 export class App implements OnInit {
   /** inject() asks the injector for a Logger. Older style: constructor(private logger: Logger) {} */
   private readonly logger = inject(Logger);
+  private readonly health = inject(BackendHealth);
 
   /** Lifecycle hook: runs once, after Angular has set the component's inputs and before the first render. */
   ngOnInit(): void {
     this.logger.info('app', 'Started');
+    this.health.check();
   }
 }

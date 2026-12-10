@@ -35,3 +35,24 @@
     }
   }
 }
+
+// The order-service badge, pushed to the right end of the bar.
+.status {
+  margin-left: auto;
+  padding: 4px 12px;
+  border: none;
+  border-radius: 999px;
+  background: #4b5563; // grey while 'checking'
+  color: #fff;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+
+  &.up {
+    background: #166534; // green
+  }
+
+  &.down {
+    background: #991b1b; // red
+  }
+}

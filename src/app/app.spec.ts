@@ -1,4 +1,6 @@
 import { Location } from '@angular/common';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -10,7 +12,8 @@ describe('App', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideRouter(routes)], // the real route table
+      // the real route table; HttpClient answered by HttpTestingController (App checks health on start)
+      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()],
     }).compileComponents();
   });
 
@@ -59,5 +62,15 @@ describe('App', () => {
     fixture.detectChanges(); // first change detection runs ngOnInit
 
     expect(logger.info).toHaveBeenCalledOnceWith('app', 'Started');
+  });
+
+  it('checks order-service health on start and shows "up" in the header', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges(); // ngOnInit -> health.check() -> GET /actuator/health
+
+    TestBed.inject(HttpTestingController).expectOne('/actuator/health').flush({ status: 'UP' });
+    await fixture.whenStable();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('.status')?.textContent).toContain('up');
   });
 });

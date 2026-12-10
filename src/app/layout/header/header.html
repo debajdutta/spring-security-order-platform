@@ -15,4 +15,19 @@
       </a>
     }
   </nav>
+
+  <!--
+    The badge reads a signal from a service: health.status(). When the service sets a new value, only this button
+    re-renders. Clicking it runs the check again (no page reload needed after starting order-service).
+  -->
+  <button
+    type="button"
+    class="status"
+    [class.up]="health.status() === 'up'"
+    [class.down]="health.status() === 'down'"
+    title="Click to check again"
+    (click)="health.check()"
+  >
+    order-service: {{ health.status() }}
+  </button>
 </header>

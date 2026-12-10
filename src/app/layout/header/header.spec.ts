@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
@@ -11,7 +13,8 @@ describe('Header', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [Header],
-      providers: [provideRouter([])], // routerLink and routerLinkActive need the router
+      // routerLink needs the router; the badge's BackendHealth needs HttpClient (answered by HttpTestingController)
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(Header);
@@ -33,5 +36,19 @@ describe('Header', () => {
     const links = (fixture.nativeElement as HTMLElement).querySelectorAll('.nav a');
     const hrefs = Array.from(links).map((a) => a.getAttribute('href'));
     expect(hrefs).toEqual(['/orders', '/orders/new', '/me']);
+  });
+
+  it('shows the health status and checks again when the badge is clicked', async () => {
+    const httpMock = TestBed.inject(HttpTestingController);
+    const badge = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.status')!;
+    expect(badge.textContent).toContain('checking');
+
+    badge.click(); // (click)="health.check()"
+    httpMock.expectOne('/actuator/health').flush({ status: 'UP' });
+    await fixture.whenStable();
+
+    expect(badge.textContent).toContain('up');
+    expect(badge.classList).toContain('up');
+    httpMock.verify();
   });
 });

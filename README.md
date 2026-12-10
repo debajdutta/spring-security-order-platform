@@ -98,8 +98,8 @@ app and the tests, then commit.
 | 1.1 | Own shell instead of the welcome page; a `Header` component | Components, templates, bindings, `@for` | ✅ |
 | 1.2 | Four pages, the route table, links | Routing, lazy loading, wildcard route, active link | ✅ |
 | 1.3 | A `Logger` service | Services, dependency injection, `inject()` | ✅ |
-| 1.4 | Settings, dev-server proxy, `HttpClient`, order-service health badge | HTTP, Observables and RxJS, signals, proxy | next |
-| 1.5 | HTTP logging interceptor, page titles and navigation logs | Interceptors, replacing a framework service | |
+| 1.4 | Settings, dev-server proxy, `HttpClient`, order-service health badge | HTTP, Observables and RxJS, signals, proxy | ✅ |
+| 1.5 | HTTP logging interceptor, page titles and navigation logs | Interceptors, replacing a framework service | next |
 | 1.6 | Tests for all of the above | Jasmine, Karma, `TestBed`, mocking HTTP, spies | |
 | 2 | Orders: API service, Who am I, order list, create form, error messages | Models, Reactive Forms, error handling | |
 | 3 | Sign-in with Entra (Terraform app registration, MSAL, guard) | Guards, auth interceptor, OAuth 2.0 in a SPA | |
@@ -492,4 +492,138 @@ npm test       # 17 specs, 0 failures
 
 ```bash
 git add -A && git commit -m "1.3 logger service and DI"
+```
+
+---
+
+## 1.4 First HTTP call: settings, the proxy, `HttpClient` and a health badge
+
+**What and why.** Before the app can show orders it has to reach order-service. This step makes the first HTTP
+call, to order-service's public health endpoint, and shows the answer as a badge in the header. Four things come
+together: **environment settings** (where the API is), the **dev-server proxy** (how the browser reaches it without
+CORS), **`HttpClient` with RxJS** (how the call is made and its answer transformed), and a **signal in a service**
+(how the answer reaches the screen).
+
+**How the browser reaches order-service**
+
+```
+browser ── GET http://localhost:4200/actuator/health ──▶ ng serve (Vite) ── proxy.conf.json ──▶ http://localhost:8080/actuator/health
+```
+
+The page and the API look like **one origin** (`localhost:4200`) to the browser, so there's no CORS question. In
+production the same is done by a reverse proxy or gateway in front of both; or the API allows the UI's origin with
+CORS.
+
+**How the new files were created**
+
+```bash
+npx ng generate environments                       # environment.ts + environment.development.ts, updates angular.json
+npx ng generate service core/health/backend-health # backend-health.ts + backend-health.spec.ts
+```
+
+`proxy.conf.json` is written by hand and wired into `angular.json` (`serve` → `options` → `proxyConfig`).
+
+**Files**
+
+| File | Change | What to look at |
+|---|---|---|
+| `src/environments/environment.ts` | new (CLI) | Production settings: `apiBaseUrl: '/api/v1'`, `healthUrl`, `logLevel: 'info'`. Safe for git: no secrets, no IDs |
+| `src/environments/environment.development.ts` | new (CLI) | Same shape, `logLevel: 'debug'`, used by `ng serve` |
+| `angular.json` | changed | `build.configurations.development.fileReplacements` (added by the CLI: swaps the environment file for development builds); `serve.options.proxyConfig` (added by hand) |
+| `proxy.conf.json` | new | `/api` and `/actuator` → `http://localhost:8080` |
+| `src/app/app.config.ts` | changed | `provideHttpClient()` makes `HttpClient` injectable; `LOG_LEVEL` now comes from `environment.logLevel` |
+| `src/app/core/health/backend-health.ts` | new (CLI) | `inject(HttpClient)`; `http.get<HealthResponse>(url)` returns an **Observable**; `.pipe(map(...), catchError(...))`; `.subscribe(...)` starts the call; a private writable `signal` exposed with `asReadonly()` |
+| `src/app/core/health/backend-health.spec.ts` | new (CLI) | `provideHttpClientTesting()` + `HttpTestingController`: `expectOne(url)`, `flush(body)` or `flush(..., { status: 500 })`, `verify()` |
+| `src/app/app.ts` | changed | Calls `health.check()` in `ngOnInit` |
+| `src/app/layout/header/header.ts`, `.html`, `.scss` | changed | Injects `BackendHealth`; a badge button reads `health.status()`, colours with `[class.up]` / `[class.down]`, and `(click)="health.check()"` checks again |
+| `src/app/layout/header/header.spec.ts`, `src/app/app.spec.ts` | changed | Provide HTTP testing; new tests: the badge turns "up" when the check answers UP; clicking the badge checks again |
+
+**Try it**
+
+1. Start order-service in its own terminal: `cd <platform repo>/order-service && SPRING_PROFILES_ACTIVE=entra ./start.sh --skip-tests`.
+2. **Restart** `npm start` (Control + C, then `npm start`): the dev server reads `proxy.conf.json` and `angular.json`
+   only at start-up; file watching rebuilds your code, not the server's settings. Check the proxy from a terminal:
+   `curl -i http://localhost:4200/actuator/health` must return order-service's JSON (`"status":"UP"`). If it
+   returns `<!doctype html>...`, the proxy isn't active: the dev server answered with `index.html`, and the badge
+   shows "down" (the JSON parse fails).
+3. Open <http://localhost:4200>.
+4. `npm test`: 23 specs, 0 failures.
+
+**What you should see**
+
+- The badge on the right: grey **order-service: checking** for a moment, then green **order-service: up**.
+- Console:
+  ```
+  [orders-ui] ... INFO  app        Started
+  [orders-ui] ... DEBUG health     Checking /actuator/health
+  [orders-ui] ... INFO  health     order-service is up (through the dev-server proxy)
+  ```
+- DevTools → **Network**: the request goes to `localhost:4200/actuator/health` (not `:8080`), status 200, response
+  `{"status":"UP"}`. That's the proxy at work.
+- Stop order-service, then **click the badge**: red **order-service: down**; console
+  `WARN  health     order-service is not reachable: is it running on :8080?`; the `npm start` terminal shows
+  `[vite] http proxy error: /actuator/health ... ECONNREFUSED`; Network shows status 500 (the proxy's answer).
+  Start order-service again and click: green.
+
+**How it runs**
+
+`App.ngOnInit` calls `health.check()` → the status signal becomes `checking` → `fetchStatus()` builds an
+Observable with `http.get(...).pipe(map, catchError)`; **nothing is sent yet** → `.subscribe(...)` sends the
+request → `/actuator/health` goes to the dev server, which forwards it to `:8080` → the JSON arrives → `map` turns
+it into `'up'` (an error would go to `catchError` and become `'down'`) → the subscribe callback sets the signal and
+logs → the badge, which reads `health.status()`, re-renders. The rest of the page doesn't.
+
+**RxJS in five lines**
+
+- **Observable**: a stream of values over time (an HTTP call emits one value, then completes, or errors).
+- **Lazy**: nothing happens until `subscribe()`. Subscribe twice, and the request is sent twice.
+- **`pipe(op1, op2)`** chains **operators**; each gets the previous output. `map` transforms a value; `catchError`
+  replaces an error with another Observable; `of(x)` is an Observable of one value.
+- **Common in interviews:** `switchMap` (cancel the previous call when a new one starts: search boxes),
+  `mergeMap`, `concatMap`, `exhaustMap` (ignore new clicks while busy: submit buttons), `debounceTime`, `tap`
+  (side effects such as logging), `forkJoin` (wait for several calls), `shareReplay` (share one result).
+- **Unsubscribing:** an HTTP Observable completes by itself, so this one needs no clean-up. Long-lived streams
+  (timers, `valueChanges`, router events) do: `takeUntilDestroyed()`, the `async` pipe, or `toSignal()`.
+
+**Signals vs Observables**
+
+| | Signal | Observable |
+|---|---|---|
+| Holds | A current value, always readable: `status()` | Values arriving over time; no "current value" (except `BehaviorSubject`) |
+| Good for | State the template shows | Events and async work: HTTP, user input streams |
+| Bridge | `toSignal(observable$)` | `toObservable(signal)` |
+
+The pattern here, **a service makes the HTTP call and keeps the result in a signal that components read**, is a
+light form of state management. Bigger apps use NgRx (store, actions, reducers, selectors, effects) or the
+lighter NgRx SignalStore; the idea is the same: one place owns the state, components read it.
+
+**How to explain it in an interview**
+
+- **`HttpClient`** (from `provideHttpClient()`) returns typed Observables: `http.get<T>(url)`. Errors (4xx/5xx,
+  network) arrive as `HttpErrorResponse` on the error channel.
+- **Environment files:** build-time settings swapped by `fileReplacements` in `angular.json`; not for secrets,
+  since everything in the bundle is readable in the browser. Runtime config (a `config.json` loaded at start-up)
+  is the alternative when one build must run in several environments.
+- **Dev-server proxy:** a development-only answer to "how does the UI call the API without CORS?".
+- **Private writable, public read-only signal** (`asReadonly()`): only the service changes state; components read
+  it. The same idea as a private field with a getter.
+- **Testing HTTP:** `provideHttpClientTesting()` swaps the network for `HttpTestingController`; the test decides
+  each answer with `expectOne(url).flush(...)` and `verify()` catches unexpected calls.
+- *Older:* `HttpClientModule` in `AppModule`'s imports instead of `provideHttpClient()`; components subscribing
+  and storing results in plain fields, with zone.js triggering re-render.
+
+**Exercise**
+
+1. In `backend-health.ts` remove the `.subscribe(...)` call (keep just `this.fetchStatus();`): no request appears in
+   the Network tab. Observables are lazy. Undo.
+2. In `proxy.conf.json` change the target port to `8081`, restart `npm start`: the badge is red even with
+   order-service running. Change it back, restart.
+3. Stop `npm start` and run `npx ng serve --configuration production` instead: the app is served from the production
+   settings (`environment.ts`, `logLevel: 'info'`), so the DEBUG lines are gone even with Verbose ticked. Stop it
+   and go back to `npm start`.
+
+**Commit**
+
+```bash
+git add -A && git commit -m "1.4 http, proxy and health badge"
 ```

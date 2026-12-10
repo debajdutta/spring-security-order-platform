@@ -1,6 +1,8 @@
+import { provideHttpClient } from '@angular/common/http';
 import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { provideRouter } from '@angular/router';
 
+import { environment } from '../environments/environment';
 import { routes } from './app.routes';
 import { LOG_LEVEL } from './core/logging/logger';
 
@@ -12,7 +14,9 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes),
-    // A provider = "when someone asks for LOG_LEVEL, give them this value". Try 'info' or 'warn'.
-    { provide: LOG_LEVEL, useValue: 'debug' },
+    // Makes HttpClient injectable. Step 1.5 adds interceptors here: provideHttpClient(withInterceptors([...])).
+    provideHttpClient(),
+    // The level now comes from the environment file: 'debug' for ng serve, 'info' for a production build.
+    { provide: LOG_LEVEL, useValue: environment.logLevel },
   ],
 };
