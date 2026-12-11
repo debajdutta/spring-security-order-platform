@@ -3,16 +3,37 @@
 Our own **OAuth2 / OpenID Connect authorization server**, built with Spring Authorization Server
 (part of Spring Security 7). Users sign in here and receive signed **JWT access tokens**; order-service
 validates those tokens instead of checking passwords itself. A separate service with its own build,
-port (**9000**) and, later, its own database.
+port (**9000**) and its own database (`auth_db`, for its users).
 
 Part of [**spring-security-order-platform**](../README.md) (built in phase 3). See the root README for the overview and roadmap.
 
 ## Run
 
+Prerequisites: JDK 21 and MySQL 8 on `localhost:3306` (the same server as order-service is fine; the database is
+separate). Tests use in-memory H2 and need no MySQL.
+
+**First time: the auth-server's own database.** In MySQL, as an administrator (choose your own password):
+```sql
+CREATE DATABASE auth_db;
+CREATE USER 'auth_app'@'%' IDENTIFIED BY '<your password>';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, REFERENCES, INDEX ON auth_db.* TO 'auth_app'@'%';
+```
+`'%'` = from any host. Needed when MySQL runs in Docker: the app connects from outside the container, so MySQL
+sees Docker's gateway address (e.g. `192.168.65.1`), not `localhost`. A user created as `'auth_app'@'localhost'`
+then fails with `Access denied for user 'auth_app'@'192.168.65.1'`. For a MySQL installed directly on your machine,
+`'localhost'` works too.
+Then put the password into `.env.local` (git-ignored):
 ```bash
 cd auth-server
-./mvnw spring-boot:run
+cp .env.example .env.local      # then edit AUTH_DB_PASSWORD
 ```
+
+**Start:**
+```bash
+./start.sh                      # runs the tests, then starts the app; ./start.sh --skip-tests to skip them
+```
+On the first start the tables are created and the demo users added; the log shows
+`Users: 4 in database (created 4)`. Later starts show `(created 0)`.
 
 ## What to look at
 
@@ -28,7 +49,7 @@ tokens issued before a restart become invalid. Fine for development; a real serv
 ## Users
 
 Users sign in here (form login at <http://localhost:9000/login>); the APIs never see their passwords.
-Held in memory for now (`security/UsersConfig`), password `password` (override with `APP_USER_PASSWORD`):
+Demo users, password `password` (override with `APP_USER_PASSWORD` before they are created):
 
 | User | Role | Meaning for order-service |
 |---|---|---|
@@ -39,6 +60,46 @@ Held in memory for now (`security/UsersConfig`), password `password` (override w
 
 The auth-server decides which roles a user **has**; order-service decides what a role may **do**.
 The roles travel to the API inside the access token (see [Roles in the access token](#roles-in-the-access-token)).
+
+### Where users are stored
+
+**What:** the auth-server's own MySQL database `auth_db`, in Spring Security's **standard** user tables, read by
+`JdbcUserDetailsManager` with its default queries (`security/UsersConfig`):
+
+| Table | Columns | Example rows |
+|---|---|---|
+| `users` | `username`, `password` (a hash), `enabled` | `paige`, `{bcrypt}$2a$10$...`, `1` |
+| `authorities` | `username`, `authority` | `paige`, `ROLE_READER` (noah has no row: no role) |
+
+- **Created by** [`schema.sql`](src/main/resources/schema.sql) (`CREATE TABLE IF NOT EXISTS`, on every start). The
+  demo users are added by `security/DemoUserSeeder`, **only when missing**: after that the tables are the source of
+  truth, and a change you make survives restarts. A deleted demo user comes back on the next start.
+- **Why a database of its own, not order-service's `orders_db`:** each service owns its data. order-service never
+  sees password hashes and doesn't store users at all (it reads the user and roles from the token); either schema can
+  change without breaking the other.
+- **Why the standard schema:** no entity classes or queries to write; `JdbcUserDetailsManager` reads and manages it.
+  An existing user table with other names works too, with custom queries (`setUsersByUsernameQuery`,
+  `setAuthoritiesByUsernameQuery`). Larger setups keep users in a directory (LDAP) or an identity provider (Entra ID,
+  phase 4) instead.
+- **A user without a role (noah):** Spring's JDBC user store treats a user with no authorities at all as unknown, so
+  every user gets one base authority, `USER`, at sign-in (`addCustomAuthorities` in `security/UsersConfig`). It isn't
+  a role (no `ROLE_` prefix), so it never appears in the token: noah's token still has no `roles` claim.
+- **Logs:** only the count, `Users: 4 in database (created 0)`; never passwords or hashes.
+
+**Try it** (in MySQL as `auth_app`; each change applies at the user's next sign-in, so in their next token):
+```sql
+USE auth_db;
+SELECT username, enabled FROM users;                                   -- ada, noah, paige, penn
+SELECT * FROM authorities;                                             -- ada ROLE_ADMIN, paige ROLE_READER, penn ROLE_WRITER
+
+UPDATE users SET enabled = FALSE WHERE username = 'noah';              -- noah's sign-in now fails
+UPDATE authorities SET authority = 'ROLE_WRITER' WHERE username = 'paige';   -- paige's next token: roles=[WRITER]
+
+UPDATE users SET enabled = TRUE WHERE username = 'noah';               -- undo
+UPDATE authorities SET authority = 'ROLE_READER' WHERE username = 'paige';
+```
+A disabled user's failed sign-in is logged like any other: `WARN Sign-in failed: user=noah reason=User is disabled`.
+Tokens already issued stay valid until they expire (5 minutes): the API trusts the token, not the database.
 
 Unlike order-service, the auth-server uses a **session** and keeps **CSRF protection on**: the login form is a
 browser page with a session cookie. The session is also what makes single sign-on work: once signed in, the next
@@ -244,9 +305,12 @@ Passwords and tokens are never logged.
 
 - OAuth 2.0 / OpenID Connect provider: discovery document, public keys (JWKS), authorize and token endpoints, `/userinfo`
 - Clients: `postman` (public, Authorization Code + PKCE) and `order-batch` (confidential, Client Credentials)
-- Users with roles (in memory, BCrypt) and a sign-in page; single sign-on through the login session
+- Users with roles in the auth-server's own database (`auth_db`, Spring Security's standard tables, BCrypt) and a
+  sign-in page; single sign-on through the login session
 - Access tokens carry the user's roles, or a client's **application roles**; **audience** = the API owning the
   scopes, plus `client_id`
 - Logging: access log (secrets never logged), security events (sign-ins, failures, issued tokens), `debug` profile
 
-Next: users, clients and authorizations in a database; a persistent signing key (see the [roadmap](../README.md#roadmap)).
+Still in memory: registered clients (from `application.properties`), authorizations (codes, refresh tokens) and
+the signing key. In a database they would use `JdbcRegisteredClientRepository`, `JdbcOAuth2AuthorizationService` and
+a key loaded from a keystore or vault (see the [roadmap](../README.md#roadmap)).
