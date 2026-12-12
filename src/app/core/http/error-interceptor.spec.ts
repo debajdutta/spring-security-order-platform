@@ -38,7 +38,7 @@ describe('errorInterceptor', () => {
 
   it('reports system errors on API calls to the banner', () => {
     failWith('/api/v1/orders', 500);
-    expect(systemErrors.latest()?.status).toBe(500);
+    expect(systemErrors.latest()).toEqual(jasmine.objectContaining({ kind: 'api', status: 500 }));
   });
 
   it('does not report 4xx (the page shows those in context)', () => {

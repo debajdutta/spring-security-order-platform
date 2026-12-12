@@ -2,8 +2,8 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { SystemErrors } from '../../core/http/system-errors';
 
 /**
- * A red bar under the header for system errors (order-service down, 5xx), on every page.
- * It only displays what SystemErrors holds; errorInterceptor decides what goes there.
+ * A red bar under the header for system problems, on every page: order-service down or a 5xx (errorInterceptor),
+ * or an exception nobody caught (AppErrorHandler, step 2.5). It only displays what SystemErrors holds.
  *
  * Created with `npx ng generate component layout/error-banner`.
  */

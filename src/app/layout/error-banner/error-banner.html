@@ -1,4 +1,4 @@
-<!-- [error-flow 4] Shown while SystemErrors holds an error; reading errors.latest() re-renders it when that changes. -->
+<!-- [error-flow 4] [bug-flow 4] Shown while SystemErrors holds a message; reading errors.latest() re-renders it when that changes. -->
 @if (errors.latest(); as error) {
   <div class="banner" role="alert">
     <span>{{ error.message }}</span>

@@ -1,10 +1,11 @@
 import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
-import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
+import { ApplicationConfig, ErrorHandler, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { TitleStrategy, provideRouter } from '@angular/router';
 
 import { environment } from '../environments/environment';
 import { routes } from './app.routes';
 import { devTokenInterceptor } from './core/auth/dev-token-interceptor';
+import { AppErrorHandler } from './core/errors/app-error-handler';
 import { errorInterceptor } from './core/http/error-interceptor';
 import { loggingInterceptor } from './core/http/logging-interceptor';
 import { LOG_LEVEL } from './core/logging/logger';
@@ -35,7 +36,10 @@ const interceptors: HttpInterceptorFn[] = environment.production
  */
 export const appConfig: ApplicationConfig = {
   providers: [
+    // [bug-flow 2] Forwards the browser's uncaught errors and unhandled Promise rejections to the ErrorHandler.
     provideBrowserGlobalErrorListeners(),
+    // Replace Angular's default ErrorHandler (console.error only) with ours: log + banner (step 2.5).
+    { provide: ErrorHandler, useClass: AppErrorHandler },
     provideRouter(routes),
     // Replace the router's default TitleStrategy with ours: tab titles "<page> | Orders UI" + a log line per page.
     { provide: TitleStrategy, useClass: AppTitleStrategy },

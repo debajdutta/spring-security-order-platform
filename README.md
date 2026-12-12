@@ -107,6 +107,7 @@ app and the tests, then commit.
 | 2.2 | Order list from order-service | Models, list rendering, query parameters, paging, pipes | ✅ |
 | 2.3 | Create-order form | Reactive Forms, validators, submitting, navigation from code | ✅ |
 | 2.4 | Error messages for every call | An error interceptor, Problem Details | ✅ |
+| 2.5 | A global `ErrorHandler` for bugs nobody caught | Replacing `ErrorHandler`, uncaught errors and Promise rejections | ✅ |
 | 3 | (next) Sign-in with Entra: a `/login` page, Terraform app registration, MSAL, guard (replaces the pasted token) | Guards, auth interceptor, OAuth 2.0 in a SPA | |
 | 3b (optional) | Also sign in with the platform's own auth-server (a choice on `/login`) | A generic OIDC client, two issuers | |
 | 4 | Tests for steps 2 and 3 | Testing components, forms, guards | |
@@ -1411,6 +1412,66 @@ git add -A && git commit -m "2.4 error interceptor and system error banner"
 
 ---
 
+## 2.5 A global `ErrorHandler`: for bugs nobody caught
+
+**What and why.** 2.4 handles **HTTP** errors. This step handles the other kind from the "Good practice" table:
+**exceptions nobody caught**, i.e. bugs (`Cannot read properties of undefined`, a template error, a failed Promise
+nobody awaited). Angular sends all of those to one service, **`ErrorHandler`**, whose default only does
+`console.error`. We replace it with **`AppErrorHandler`**, which logs through our Logger (with the stack trace) and
+shows a generic message in the same red banner, so nothing fails silently. In a deployed app this is where errors
+go to monitoring.
+
+**Files**
+
+| File | Change | What to look at |
+|---|---|---|
+| `src/app/core/errors/app-error-handler.ts` | new | `implements ErrorHandler`; `handleError(error: unknown)`: an `ApiError` nobody handled → its message; anything else → `logger.error(..., error)` + "Something went wrong in the app…"; wrapped in `try/catch` so the handler itself never throws |
+| `src/app/core/errors/app-error-handler.spec.ts` | new | Bug → logged with the Error object + generic banner; unhandled `ApiError` → its message; a thrown string; logging failure doesn't throw; an exception in a `(click)` handler reaches it (`rethrowApplicationErrors: false`) |
+| `src/app/app.config.ts` | changed | `{ provide: ErrorHandler, useClass: AppErrorHandler }` next to `provideBrowserGlobalErrorListeners()` |
+| `src/app/core/http/system-errors.ts` | changed | Holds a `SystemMessage { kind: 'api' \| 'unexpected', message, status? }`; new `reportUnexpected(message)` |
+| `system-errors.spec.ts`, `error-interceptor.spec.ts`, `error-banner.*` | changed | Follow the new `SystemMessage` shape (the banner template itself only reads `.message`) |
+
+**Follow one bug through the code: `[bug-flow N]`**
+
+| # | Where | What happens |
+|---|---|---|
+| 1 | anywhere in your code | Something throws: in a `(click)` handler, `ngOnInit`, a template expression, a Promise nobody catches, or an Observable subscribed without an `error` callback |
+| 2 | Angular / `app.config.ts` | Angular catches it (event handlers, lifecycle, templates), or the browser listener from `provideBrowserGlobalErrorListeners()` does (uncaught errors, unhandled rejections), and calls `ErrorHandler.handleError(error)`, which is our `AppErrorHandler` |
+| 3 | `app-error-handler.ts`, `system-errors.ts` | Log with the stack trace; `reportUnexpected('Something went wrong…')` |
+| 4 | `error-banner.html` | The banner shows the message until dismissed |
+
+**Try it**
+
+1. Temporarily add a bug: in `order-list.ts`, first line of `reload()`, add `throw new Error('Boom (test)');`.
+2. Open **Orders**, click **Reload**: red banner "Something went wrong in the app. Try again, or reload the page.";
+   console `ERROR errors     Unexpected error: Boom (test)` with an expandable Error (click it for the stack
+   trace, which points at `order-list.ts`). The page keeps working.
+3. Remove the line again.
+4. `npm test`: 74 specs, 0 failures.
+
+**How to explain it in an interview**
+
+- **`ErrorHandler`** is Angular's single hook for uncaught exceptions; replace it with
+  `{ provide: ErrorHandler, useClass: ... }` to log, report to monitoring (Application Insights, Sentry, Datadog),
+  and show a friendly message. It doesn't recover anything; it records and informs.
+- **What reaches it:** errors in event handlers, lifecycle hooks and templates; with
+  `provideBrowserGlobalErrorListeners()`, also the browser's `error` and `unhandledrejection` events; and
+  Observables that fail without an `error` callback.
+- **What doesn't:** errors you catch yourself (`try/catch`, `catchError`, a subscriber's `error:`). HTTP errors
+  are converted by the interceptor and handled by pages; only an unhandled one ends up here.
+- **Never throw from the handler**, and keep it dependency-light (a failing dependency inside it would have
+  nowhere to report).
+- **Testing it:** `TestBed` rethrows component errors by default (`rethrowApplicationErrors: true`) so tests fail
+  loudly; switch it off to test the real path to the handler.
+
+**Commit**
+
+```bash
+git add -A && git commit -m "2.5 global error handler"
+```
+
+---
+
 ## Manual test checklist (end of step 2)
 
 Run these in order after step 2 (and again after each later step). Each line says what to do and what you should
@@ -1467,5 +1528,6 @@ see. DevTools open on **Console** (Verbose on) and **Network**.
 
 | # | Do | Expect |
 |---|---|---|
-| T19 | `npm run test:ci` | `TOTAL: 68 SUCCESS` |
+| T19 | `npm run test:ci` | `TOTAL: 74 SUCCESS` |
 | T20 | `npm run build` | Builds; "Lazy chunk files" lists the four pages |
+| T21 | 2.5's "Try it": a temporary `throw` in `reload()` | Generic banner + `ERROR errors Unexpected error: Boom (test)` with a stack trace; remove the line afterwards |
