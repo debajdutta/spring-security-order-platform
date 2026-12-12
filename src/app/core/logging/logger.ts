@@ -6,12 +6,12 @@ const ORDER: Record<LogLevel, number> = { debug: 0, info: 1, warn: 2, error: 3 }
 
 /**
  * The lowest level the Logger writes. An InjectionToken is a DI key for something that isn't a class (here a
- * string). The factory is the default; app.config.ts (or a test) can provide a different value.
- * Step 1.4 feeds it from environment.ts.
+ * string). The factory is the default, used when nobody provides a value: 'warn', so the unit tests (which don't
+ * load app.config.ts) stay quiet. The app provides the real level in app.config.ts, from environment.ts.
  */
 export const LOG_LEVEL = new InjectionToken<LogLevel>('LOG_LEVEL', {
   providedIn: 'root',
-  factory: () => 'debug',
+  factory: () => 'warn',
 });
 
 /**

@@ -21,7 +21,8 @@ describe('Logger', () => {
   });
 
   it('writes one formatted line: [orders-ui] time LEVEL scope message', () => {
-    TestBed.configureTestingModule({});
+    // Say which level this test needs instead of relying on a default (test-providers.ts sets 'warn').
+    TestBed.configureTestingModule({ providers: [{ provide: LOG_LEVEL, useValue: 'debug' }] });
     TestBed.inject(Logger).info('app', 'Started');
 
     expect(console.info).toHaveBeenCalledWith(
