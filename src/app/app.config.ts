@@ -5,6 +5,7 @@ import { TitleStrategy, provideRouter } from '@angular/router';
 import { environment } from '../environments/environment';
 import { routes } from './app.routes';
 import { devTokenInterceptor } from './core/auth/dev-token-interceptor';
+import { errorInterceptor } from './core/http/error-interceptor';
 import { loggingInterceptor } from './core/http/logging-interceptor';
 import { LOG_LEVEL } from './core/logging/logger';
 import { AppTitleStrategy } from './core/routing/app-title-strategy';
@@ -13,18 +14,19 @@ import { AppTitleStrategy } from './core/routing/app-title-strategy';
  * [me-flow 6] The HTTP interceptor chain. Every HttpClient request passes through these IN THIS ORDER on the way
  * out, and the response comes back through them in REVERSE order:
  *
- *   request:   loggingInterceptor → devTokenInterceptor → browser sends it → proxy → order-service
- *   response:  order-service → proxy → devTokenInterceptor → loggingInterceptor → the subscriber (e.g. me.ts)
+ *   request:   errorInterceptor → loggingInterceptor → devTokenInterceptor → browser sends it → proxy → order-service
+ *   response:  order-service → proxy → devTokenInterceptor → loggingInterceptor → errorInterceptor → the subscriber
  *
- * loggingInterceptor is first so its timing covers the whole chain; it never reads headers, so it can't log the
- * token that devTokenInterceptor adds after it.
+ * errorInterceptor is first so it runs LAST on the way back ([error-flow 2]): logging still sees the original
+ * HttpErrorResponse with its status, and the page receives the converted ApiError.
+ * loggingInterceptor never reads headers, so it can't log the token that devTokenInterceptor adds after it.
  *
  * The dev-token interceptor is only included in development builds (ng serve). environment.production is a
  * build-time constant, so a production build doesn't even contain it. Step 3 replaces it with MSAL's interceptor.
  */
 const interceptors: HttpInterceptorFn[] = environment.production
-  ? [loggingInterceptor]
-  : [loggingInterceptor, devTokenInterceptor];
+  ? [errorInterceptor, loggingInterceptor]
+  : [errorInterceptor, loggingInterceptor, devTokenInterceptor];
 
 /**
  * Application-wide providers: the root injector's configuration (what used to be AppModule's `providers`).

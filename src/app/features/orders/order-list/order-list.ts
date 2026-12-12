@@ -1,9 +1,9 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { catchError, map, of, startWith, switchMap, tap } from 'rxjs';
+import { ApiError } from '../../../core/http/api-error';
 import { Logger } from '../../../core/logging/logger';
 import { ORDER_STATUSES, Order, OrderQuery, OrderStatus, Page } from '../../../core/orders/order.model';
 import { OrderApi } from '../../../core/orders/order-api';
@@ -80,8 +80,9 @@ export class OrderList {
           tap((s) =>
             this.logger.info('orders', `Showing ${s.page?.content.length} of ${s.page?.totalElements} orders`),
           ),
-          // [list-flow 5] Failure: an error state instead of breaking the stream (an error would end it for good).
-          catchError((err: HttpErrorResponse) => of<ListState>({ loading: false, page: null, error: messageFor(err) })),
+          // [list-flow 5] [error-flow 5] Failure: an error state instead of breaking the stream (an error would end it
+          // for good). err is already an ApiError with a readable message (errorInterceptor, step 2.4).
+          catchError((err: ApiError) => of<ListState>({ loading: false, page: null, error: err.message })),
           // Emit "loading" first, before the answer arrives, so the template can show "Loading…".
           startWith<ListState>({ loading: true, page: null, error: null }),
         ),
@@ -113,19 +114,5 @@ export class OrderList {
 
   protected reload(): void {
     this.reloadCount.update((n) => n + 1);
-  }
-}
-
-/** HTTP error → a sentence. Step 2.4 moves this into an error interceptor shared by every page. */
-function messageFor(err: HttpErrorResponse): string {
-  switch (err.status) {
-    case 401:
-      return 'Not signed in, or the token expired (401).';
-    case 403:
-      return 'Your token is not allowed to read orders (403): it needs the orders.read scope and a Reader, Writer or Admin role.';
-    case 0:
-      return 'No answer from order-service: is it running?';
-    default:
-      return `order-service answered ${err.status}.`;
   }
 }

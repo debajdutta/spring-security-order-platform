@@ -1,7 +1,7 @@
 import { DatePipe } from '@angular/common';
-import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { DevToken } from '../../core/auth/dev-token';
+import { ApiError } from '../../core/http/api-error';
 import { Logger } from '../../core/logging/logger';
 // The model and this component are both called "Me", so the model is imported under another name.
 import { Me as MeResponse } from '../../core/me/me.model';
@@ -86,29 +86,14 @@ export class Me implements OnInit {
         this.loading.set(false); //  and hides "Loading…"
         this.logger.info('me', `Signed in as ${me.user} (${me.issuer}), roles ${me.roles.join(',') || 'none'}`);
       },
-      // [me-flow 8] Any error status (401, 403, 500...) or no answer at all (status 0) arrives here instead.
-      error: (err: HttpErrorResponse) => {
+      // [me-flow 8] [error-flow 5] Any failure arrives here instead, already converted by errorInterceptor into an
+      // ApiError with a sentence in .message (step 2.4). This page only adds what's specific to it.
+      error: (err: ApiError) => {
         this.me.set(null);
         this.loading.set(false);
-        this.error.set(messageFor(err)); // the template's @if (error(); as message) shows it
+        // The template's @if (error(); as message) shows it.
+        this.error.set(err.status === 401 ? `${err.message} Paste a new token from Postman.` : err.message);
       },
     });
-  }
-}
-
-/**
- * Turns an HTTP error into something a person can act on. A plain function outside the class: it needs no state.
- * Step 2.4 moves this into an error interceptor so every page gets the same messages.
- */
-function messageFor(err: HttpErrorResponse): string {
-  switch (err.status) {
-    case 401: // order-service: "I don't accept this token" (none, expired, bad signature, unknown issuer)
-      return 'order-service rejected the token (401): it is missing, expired, or from an issuer order-service does not trust. Get a new one in Postman.';
-    case 403: // order-service: "I know who you are, but you may not do this" (scope or role missing)
-      return 'The token is valid but not allowed to do this (403): check its scopes and roles.';
-    case 0: // no HTTP answer at all: network down, or the request never reached a server
-      return 'No answer from order-service: is it running?';
-    default:
-      return `order-service answered ${err.status}.`;
   }
 }

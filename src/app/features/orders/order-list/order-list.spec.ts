@@ -1,9 +1,10 @@
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { testOrder, testPage } from '../../../../testing/test-orders';
+import { errorInterceptor } from '../../../core/http/error-interceptor';
 import { OrderList } from './order-list';
 
 describe('OrderList (Orders page)', () => {
@@ -14,7 +15,8 @@ describe('OrderList (Orders page)', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [OrderList],
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      // errorInterceptor as in the app: the page receives ApiErrors, not raw HttpErrorResponses.
+      providers: [provideRouter([]), provideHttpClient(withInterceptors([errorInterceptor])), provideHttpClientTesting()],
     }).compileComponents();
     httpMock = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(OrderList);

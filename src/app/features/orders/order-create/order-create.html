@@ -76,7 +76,7 @@
       The button stays enabled when the form is invalid, so clicking it shows every message (markAllAsTouched).
     -->
     <button type="submit" class="primary" [disabled]="saving()">{{ saving() ? 'Creating…' : 'Create order' }}</button>
-    <button type="button" (click)="reset()" [disabled]="saving()">Reset</button>
+    <button type="button" class="secondary" (click)="reset()" [disabled]="saving()">Reset</button>
     <a routerLink="/orders">Cancel</a>
   </div>
 </form>

@@ -1,5 +1,7 @@
 <!-- Parent -> child: appName="Orders UI" sets the header's input. -->
 <app-header appName="Orders UI" />
+<!-- System errors (order-service down, 5xx) on any page: see core/http/error-interceptor.ts -->
+<app-error-banner />
 
 <main class="content">
   <!-- The router renders the page for the current URL here (see app.routes.ts). -->

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject } from '@angular/cor
 import { RouterOutlet } from '@angular/router';
 import { BackendHealth } from './core/health/backend-health';
 import { Logger } from './core/logging/logger';
+import { ErrorBanner } from './layout/error-banner/error-banner';
 import { Header } from './layout/header/header';
 
 /**
@@ -10,7 +11,7 @@ import { Header } from './layout/header/header';
  */
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, Header], // everything the template uses must be listed here
+  imports: [RouterOutlet, Header, ErrorBanner], // everything the template uses must be listed here
   templateUrl: './app.html',
   styleUrl: './app.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

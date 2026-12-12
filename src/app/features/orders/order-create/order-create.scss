@@ -53,19 +53,34 @@ select.ng-invalid.ng-touched {
   gap: 12px;
 }
 
-button.primary {
+// Shared look for both buttons; primary = blue (the main action), secondary = outlined (Reset).
+button.primary,
+button.secondary {
   padding: 6px 14px;
-  border: none;
   border-radius: 6px;
-  background: #2563eb;
-  color: #fff;
   font: inherit;
   cursor: pointer;
 
   &:disabled {
-    background: #93c5fd;
     cursor: default;
+    opacity: 0.6;
   }
+}
+
+button.secondary {
+  border: 1px solid #d1d5db;
+  background: #fff;
+  color: #374151;
+
+  &:hover:not(:disabled) {
+    background: #f3f4f6;
+  }
+}
+
+button.primary {
+  border: 1px solid #2563eb;
+  background: #2563eb;
+  color: #fff;
 }
 
 .error {

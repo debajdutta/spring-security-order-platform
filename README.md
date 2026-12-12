@@ -106,8 +106,8 @@ app and the tests, then commit.
 | 2.1 | Who am I: a model, an API service, a pasted development token | Interfaces, typed HTTP, a token interceptor, loading/error state, `date` pipe | ✅ |
 | 2.2 | Order list from order-service | Models, list rendering, query parameters, paging, pipes | ✅ |
 | 2.3 | Create-order form | Reactive Forms, validators, submitting, navigation from code | ✅ |
-| 2.4 | Error messages for every call | An error interceptor, Problem Details | next |
-| 3 | Sign-in with Entra: a `/login` page, Terraform app registration, MSAL, guard (replaces the pasted token) | Guards, auth interceptor, OAuth 2.0 in a SPA | |
+| 2.4 | Error messages for every call | An error interceptor, Problem Details | ✅ |
+| 3 | (next) Sign-in with Entra: a `/login` page, Terraform app registration, MSAL, guard (replaces the pasted token) | Guards, auth interceptor, OAuth 2.0 in a SPA | |
 | 3b (optional) | Also sign in with the platform's own auth-server (a choice on `/login`) | A generic OIDC client, two issuers | |
 | 4 | Tests for steps 2 and 3 | Testing components, forms, guards | |
 | 5 | Demo with Penn, Paige and Noah | | |
@@ -1229,3 +1229,243 @@ message appears at the top and the button is enabled again.
 ```bash
 git add -A && git commit -m "2.3 create-order form with reactive forms"
 ```
+
+---
+
+## 2.4 One error interceptor for every call
+
+**What and why.** Until now each page had its own `messageFor()` that turned an HTTP status into a sentence: three
+copies, slightly different. This step moves that into **one interceptor**: every failed call is converted into an
+**`ApiError`** with a readable `message` (using order-service's Problem Details where it's useful) and, for a
+400, the `fieldErrors`. Pages just show `err.message`. Errors that are about the **system** (order-service not
+answering, 5xx) also appear in a **red banner under the header** on any page.
+
+**How the files were created**
+
+```bash
+npx ng generate interceptor core/http/error      # error-interceptor.ts + spec
+npx ng generate service core/http/system-errors  # system-errors.ts + spec
+npx ng generate component layout/error-banner    # the banner (4 files)
+```
+
+`core/http/api-error.ts` (+ spec) is written by hand.
+
+**Files**
+
+| File | Change | What to look at |
+|---|---|---|
+| `src/app/core/http/api-error.ts` | new | `class ApiError extends Error` (`status`, `message`, `fieldErrors`, `url`, `isSystemError`); `toApiError(HttpErrorResponse)`: reads the Problem Details body (`detail` for 404/409, `errors` for 400) and writes a sentence per status |
+| `src/app/core/http/error-interceptor.ts` | new (CLI) | `catchError` → `toApiError` → `throwError(() => apiError)`; system errors on `/api/v1` URLs go to `SystemErrors` |
+| `src/app/core/http/system-errors.ts` | new (CLI) | A tiny state service: `report()`, `dismiss()`, read-only `latest` signal |
+| `src/app/layout/error-banner/*` | new (CLI) | Shows `latest()` with a × button; `role="alert"` |
+| `src/app/app.config.ts` | changed | `errorInterceptor` **first** in the list (so it runs **last** on the way back) |
+| `src/app/app.ts`, `app.html` | changed | `<app-error-banner />` under the header |
+| `features/me/me.ts`, `features/orders/order-list/order-list.ts`, `features/orders/order-create/order-create.ts` | changed | Error callbacks take an `ApiError`; the three `messageFor()` copies are gone; Who am I adds "paste a new token" for 401; for a 403 the form shows its own sentence (what creating needs) instead of the general one, and it still maps `fieldErrors` onto the fields; the Reset button gets a secondary (outlined) style |
+| `*.spec.ts` | new / changed | `toApiError` mapping; the interceptor converts and reports only system errors on API calls; the service; the banner; page tests now register `errorInterceptor` like the app does |
+
+**The design in plain terms: layers of an onion, and two lanes**
+
+Every `HttpClient` call goes through the interceptors in `app.config.ts` like **layers of an onion**, outermost first:
+
+```
+ page ──► ┌ errorInterceptor ───────────────────────────────────────┐
+          │   ┌ loggingInterceptor ───────────────────────────────┐ │
+          │   │   ┌ devTokenInterceptor ────────────────────────┐ │ │
+          │   │   │        browser ⇄ proxy ⇄ order-service      │ │ │
+          │   │   └─────────────────────────────────────────────┘ │ │
+          │   └───────────────────────────────────────────────────┘ │
+ page ◄── └─────────────────────────────────────────────────────────┘
+```
+
+- **Out**, the request passes the layers outside → in (error: nothing; logging: "GET ..."; token: adds the header).
+- **Back**, the answer passes them inside → out (token: nothing; logging: "-> 500"; **error: converts**).
+  `errorInterceptor` is the outermost layer, so it's the **last thing every answer passes** before the page: one
+  interceptor covers every call.
+
+Each layer is the same shape: `(req, next) => next(req).pipe(...)`. `next(req)` returns an **Observable** that will
+deliver **one success** (the response) **or one error**. RxJS keeps those on two separate lanes:
+
+```
+success lane:  ── response ──►   map / tap(next) run here; catchError is skipped
+error lane:    ── error ─────►   map / tap(next) are skipped; ONLY catchError runs
+```
+
+A 4xx/5xx answer or no answer at all arrives on the **error lane** as an `HttpErrorResponse`, so the error
+interceptor's `catchError` sees every failed call. It then has three choices, and takes the third:
+
+| Choice | Code | Effect |
+|---|---|---|
+| Swallow | `return EMPTY` | The page never hears about it (stays on "Loading…") ✘ |
+| Turn into success | `return of(something)` | The page thinks it worked ✘ |
+| **Rethrow, improved** | `return throwError(() => apiError)` | The call still fails; the page's `error:` gets an `ApiError` with a ready-made `message` ✔ |
+
+**What it does not catch:** only HTTP calls made with `HttpClient` pass through it. Bugs in your own code (a
+`TypeError` in a component or template), calls made with `fetch()` directly, and exceptions thrown in a page's own
+`next` callback never enter the HTTP pipeline: those go to Angular's global `ErrorHandler` (see "Good practice"
+below).
+
+**Follow one failure through the code: `[error-flow N]`**
+
+| # | Where | What happens |
+|---|---|---|
+| 1 | a page (e.g. `order-create.ts`) | The page subscribes to an API call |
+| 2 | `error-interceptor.ts` (and `app.config.ts`) | The answer is an error: after `loggingInterceptor` has logged the status, `errorInterceptor` converts it with `toApiError()` and rethrows the `ApiError` |
+| 3 | `error-interceptor.ts`, `system-errors.ts` | If it's a system error (0 or 5xx) on an `/api/v1` URL, it's reported to `SystemErrors` (WARN log line) |
+| 4 | `system-errors.ts`, `error-banner.html` | The banner reads `latest()` and shows the message until dismissed |
+| 5 | the page's `error:` callback | The page shows `err.message` (plus its own hint), and a form copies `err.fieldErrors` onto its fields |
+
+**Try it**
+
+1. With a token pasted, open **Orders**, then **stop order-service** and click **Reload**: the red banner says
+   "No answer from order-service: is it running?" and the page shows the same message. Start it again, Reload,
+   dismiss the banner with ×.
+2. Paste **Paige**'s token and create an order: the 403 message plus the form's hint, at the top of the form, and
+   **no** banner (it's about what the user did, not about the system).
+3. `npm test`: 68 specs, 0 failures.
+
+**What you should see**
+
+- Console for a stopped order-service:
+  ```
+  [orders-ui] ... WARN  http       GET /api/v1/orders?page=0&size=10&sort=id,desc -> 500 (12 ms)
+  [orders-ui] ... WARN  errors     order-service had a problem (500). Please try again later. (/api/v1/orders?...)
+  ```
+  (The dev-server proxy answers 500 when it can't reach :8080; without the proxy the browser would report status 0
+  and the message would be "No answer from order-service".)
+- The same messages on every page for the same situation.
+
+**How it runs**
+
+A page subscribes → the request goes out through `errorInterceptor` (does nothing on the way out), then logging,
+then the token interceptor → order-service answers an error → on the way back `loggingInterceptor` logs the status
+from the original `HttpErrorResponse` → `errorInterceptor`'s `catchError` turns it into an `ApiError` (reading
+`detail` / `errors` from the Problem Details body), reports it to `SystemErrors` if it's a 0/5xx on our API, and
+rethrows it → the page's `error:` callback gets the `ApiError` and shows `message`. The banner, reading
+`SystemErrors.latest()`, appears on its own.
+
+**Good practice: which errors go where**
+
+In Java you'd create exception classes (`OrderNotFoundException`, `ValidationException`) and handlers
+(`@RestControllerAdvice`, an `UncaughtExceptionHandler`). The browser has the same idea, with different tools:
+
+| Kind of error | Example | Where it's handled | Java analogy |
+|---|---|---|---|
+| **HTTP error** from our API | 401, 403, 404, 409, 400 with field errors, 5xx, no answer | **`errorInterceptor`**: one place converts to `ApiError`; pages show `message` in context; system errors (0/5xx) go to the banner | `@RestControllerAdvice` at the HTTP boundary (in reverse: turning HTTP back into an error object) |
+| **Bug / unexpected exception** | `Cannot read properties of undefined`, a template error, an unhandled Promise rejection | Angular's **global `ErrorHandler`**: log it, send it to monitoring, show a generic "Something went wrong". `provideBrowserGlobalErrorListeners()` already reports unhandled ones; a custom handler is `{ provide: ErrorHandler, useClass: AppErrorHandler }` | `Thread.UncaughtExceptionHandler`, the catch-all `@ExceptionHandler(Exception.class)` |
+| **Expected outcome a page handles** | Form invalid, empty list, "no regions yet" | Not an exception at all: normal state (`error` / `empty` signals, form validators) | Validation results, `Optional.empty()` |
+| **Navigation error** | A lazy page chunk fails to download | The router: `withNavigationErrorHandler(...)` in `provideRouter` (not added here) | — |
+
+Guidelines that follow from this:
+
+- **One error type at the HTTP boundary, not a class per status.** `ApiError` with a `status` (and
+  `fieldErrors`, `isSystemError`) covers every case; pages check `err.status === 403` when they need to. A deep
+  hierarchy (`NotFoundError extends ApiError ...`) adds little in TypeScript: there are no checked exceptions, and
+  `instanceof` breaks easily across bundles. If you want names, add a `kind` field
+  (`'network' | 'auth' | 'forbidden' | 'notFound' | 'conflict' | 'validation' | 'server'`) instead of subclasses.
+- **Handle errors where you can do something useful.** The interceptor does what's the same everywhere
+  (translate, report, later redirect to sign-in on 401); the page does what depends on context (the form's hint
+  for 403, "paste a new token" on Who am I).
+- **Never swallow silently.** Rethrow, or turn the error into visible state (`{ error: message }`). An empty
+  `catch {}` or `catchError(() => EMPTY)` hides failures.
+- **Expected vs unexpected:** a 404 for a deleted order or a 400 from the form is expected and shown in the page;
+  a `TypeError` is a bug: log it with its stack trace (global `ErrorHandler`), show something generic, fix the
+  code.
+- **Don't leak details to the user, and don't log personal data:** show sentences, keep stack traces and response
+  bodies in the console/monitoring, never tokens.
+- **Retry only what is safe to repeat:** GETs on 0/503, a couple of times with a delay; never a POST that creates
+  something.
+
+**How to explain it in an interview**
+
+- **Centralised HTTP error handling** with an interceptor: one place to translate errors, map server validation
+  messages, report to monitoring (e.g. Application Insights / Sentry), or redirect to the sign-in page on 401
+  (step 3).
+- **Interceptor order matters on the way back:** list it first to run last on the response, so other interceptors
+  (logging, retry) still see the raw error.
+- **Rethrow, don't swallow:** `throwError(() => apiError)` keeps the call failed, so each page still decides what
+  to show. Swallowing (returning `of(something)`) would make a failure look like success.
+- **Problem Details (RFC 9457)** is the standard JSON error body (`type`, `title`, `status`, `detail`, extensions
+  like `errors`). Spring's `ProblemDetail` produces it; the UI reads it in one place.
+- **User errors vs system errors:** 4xx shown in context (the form, the page), 0/5xx in a global banner/toast.
+- **`ErrorHandler`** (Angular's global handler for uncaught exceptions) is a different thing: it catches bugs
+  thrown anywhere (`provideBrowserGlobalErrorListeners()` in `app.config.ts` reports uncaught errors); HTTP errors
+  belong in an interceptor.
+- **Retries:** `retry({ count: 2, delay: 500 })` in an interceptor for GETs on 0/503 only; never retry a POST
+  blindly (it could create the order twice).
+
+**Exercise**
+
+1. Move `errorInterceptor` to the end of the list in `app.config.ts` and stop order-service: the http log line now
+   says `-> error` instead of `-> 500`, because logging receives the converted `ApiError`. Move it back.
+2. In `error-interceptor.ts` replace `return throwError(() => apiError);` with `return EMPTY;` (import `EMPTY` from
+   `rxjs`): with order-service stopped, the Orders page stays on "Loading…" forever, because the error was
+   swallowed. Undo.
+3. In `toApiError`, add a `case 404:` hint of your own, then open `/api/v1/orders/999999` in Postman to see the
+   Problem Details body order-service sends.
+
+**Commit**
+
+```bash
+git add -A && git commit -m "2.4 error interceptor and system error banner"
+```
+
+---
+
+## Manual test checklist (end of step 2)
+
+Run these in order after step 2 (and again after each later step). Each line says what to do and what you should
+see. DevTools open on **Console** (Verbose on) and **Network**.
+
+**Setup (once)**
+
+| # | Do | Expect |
+|---|---|---|
+| S1 | Terminal 1: `cd <platform repo>/order-service && SPRING_PROFILES_ACTIVE=entra ./start.sh --skip-tests` | `Started OrderServiceApplication` |
+| S2 | Terminal 2: `cd ~/Coding/Angular/orders-ui && npm start`; open <http://localhost:4200> | Badge **order-service: up** (green) |
+| S3 | Postman, order-service collection, Entra folders: get an access token for **Penn**, **Paige** and **Noah** (Authorization → Get New Access Token → copy) | Three `eyJ...` strings (they expire after about an hour) |
+| S4 | Postman as **Ada** (admin): `PUT /api/v1/admin/region-grants/entra:<penn oid>` body `{"regions":["EU"]}`, and the same for Paige with `["US"]`. Get each `oid` from **Who am I** (T2 below) first | 200; skip if already granted |
+
+**Penn (Writer, EU)**
+
+| # | Do | Expect |
+|---|---|---|
+| T1 | **Who am I** → paste Penn's token → **Use token** | "Using a pasted token for penn@…, expires HH:mm"; table: `entra:…`, issuer `entra`, roles `WRITER`, scopes `orders.read, orders.write`, regions `EU` |
+| T2 | Network → `me` → Request Headers | `Authorization: Bearer eyJ…` (the health call has none) |
+| T3 | **New order** → click **Create order** with nothing filled in | A red message under every field; nothing in Network |
+| T4 | Customer `Jane Smith`, Product `Christmas Cookies`, Quantity `2.5`, Unit price `9.999` | "Quantity must be a whole number.", "Unit price can have at most 2 decimals." |
+| T5 | Quantity `5`, Unit price `30.00`, Region **EU** → **Create order** | Button shows "Creating…", then you're on **Orders** with the new order on top (CREATED, EU, total 150.00); console `POST /api/v1/orders -> 201`, `Created order #N (EU)` |
+| T6 | Same order with Region **US** | Red at the top of the form: "Not allowed (403): creating needs a Writer or Admin role, the orders.write scope, and a region you were granted…" (once, not repeated); **no** banner |
+| T7 | **Orders**: status filter **CREATED**, then back to **All** | List reloads from page 1; request URL has `&status=CREATED` |
+| T8 | **Orders**: customer names | Full names (Penn is a Writer) |
+| T9 | Throttle Network to "Slow 4G", click **Reload** 3 times quickly | Older `orders?…` requests **(canceled)**, the last one 200 (`switchMap`); set throttling back to "No throttling" |
+
+**Paige (Reader, US)**
+
+| # | Do | Expect |
+|---|---|---|
+| T10 | **Who am I** → **Forget token** → paste Paige's token | roles `READER`, scopes include `orders.write` (the app may ask; the role says no), regions `US` |
+| T11 | **Orders** | Only US orders; customer names masked (`J*** S***`) |
+| T12 | **New order**, any valid order, region US → **Create order** | The 403 message at the top of the form; no banner |
+
+**Noah (no role)**
+
+| # | Do | Expect |
+|---|---|---|
+| T13 | Paste Noah's token → **Orders** | "You are not allowed to do this (403)…" in the page |
+
+**Errors and system state**
+
+| # | Do | Expect |
+|---|---|---|
+| T14 | **Forget token** → **Orders** | "You are not signed in, or your sign-in expired (401)." with a link to Who am I |
+| T15 | Stop order-service (Ctrl + C in terminal 1) → **Orders** → **Reload** | Red **banner** under the header ("order-service had a problem (500)…" from the proxy) and the same message in the page; console `WARN http … -> 500`, `WARN errors …`; terminal 2 `http proxy error … ECONNREFUSED` |
+| T16 | Click the badge | **order-service: down** (red) |
+| T17 | Start order-service again → **Reload** → click **×** on the banner → click the badge | List back; banner gone; badge green |
+| T18 | After the token expires (or paste a 2-hour-old one) → Who am I → **Reload** | "(expired: paste a new one)" and the 401 message |
+
+**Automated tests**
+
+| # | Do | Expect |
+|---|---|---|
+| T19 | `npm run test:ci` | `TOTAL: 68 SUCCESS` |
+| T20 | `npm run build` | Builds; "Lazy chunk files" lists the four pages |

@@ -5,6 +5,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { fakeJwt } from '../../../testing/fake-jwt';
 import { DevToken } from '../../core/auth/dev-token';
 import { devTokenInterceptor } from '../../core/auth/dev-token-interceptor';
+import { errorInterceptor } from '../../core/http/error-interceptor';
 import { Me } from './me';
 
 describe('Me (Who am I page)', () => {
@@ -18,7 +19,7 @@ describe('Me (Who am I page)', () => {
     sessionStorage.clear();
     await TestBed.configureTestingModule({
       imports: [Me],
-      providers: [provideHttpClient(withInterceptors([devTokenInterceptor])), provideHttpClientTesting()],
+      providers: [provideHttpClient(withInterceptors([errorInterceptor, devTokenInterceptor])), provideHttpClientTesting()],
     }).compileComponents();
     httpMock = TestBed.inject(HttpTestingController);
   });

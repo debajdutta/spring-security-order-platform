@@ -1,9 +1,10 @@
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 
 import { testOrder } from '../../../../testing/test-orders';
+import { errorInterceptor } from '../../../core/http/error-interceptor';
 import { OrderCreate } from './order-create';
 
 describe('OrderCreate (New order form)', () => {
@@ -15,7 +16,8 @@ describe('OrderCreate (New order form)', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [OrderCreate],
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      // errorInterceptor as in the app: the page receives ApiErrors, not raw HttpErrorResponses.
+      providers: [provideRouter([]), provideHttpClient(withInterceptors([errorInterceptor])), provideHttpClientTesting()],
     }).compileComponents();
     httpMock = TestBed.inject(HttpTestingController);
     // Watch Router.navigate without really navigating; .and.resolveTo(true) returns a resolved Promise like the real one.
@@ -102,7 +104,7 @@ describe('OrderCreate (New order form)', () => {
     );
     await fixture.whenStable();
 
-    expect(page.querySelector('[role=alert]')?.textContent).toContain('rejected some fields');
+    expect(page.querySelector('[role=alert]')?.textContent).toContain('Some fields are not valid (400)');
     expect(page.textContent).toContain('size must be between 0 and 100');
     expect(navigate).not.toHaveBeenCalled();
   });
@@ -114,7 +116,9 @@ describe('OrderCreate (New order form)', () => {
     httpMock.expectOne('/api/v1/orders').flush({ title: 'Forbidden', status: 403 }, { status: 403, statusText: 'Forbidden' });
     await fixture.whenStable();
 
-    expect(page.querySelector('[role=alert]')?.textContent).toContain('403');
+    const message = page.querySelector('[role=alert]')?.textContent ?? '';
+    expect(message).toContain('Not allowed (403): creating needs a Writer or Admin role');
+    expect(message).not.toContain('it needs a scope or role'); // the general sentence isn't repeated
     expect(page.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled).toBeFalse(); // can try again
   });
 });

@@ -1,9 +1,9 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { ApiError } from '../../../core/http/api-error';
 import { Logger } from '../../../core/logging/logger';
-import { CreateOrderRequest, ProblemDetails, Region } from '../../../core/orders/order.model';
+import { CreateOrderRequest, Region } from '../../../core/orders/order.model';
 import { OrderApi } from '../../../core/orders/order-api';
 
 /** Field name → label, used in messages and kept in one place. */
@@ -115,6 +115,7 @@ export class OrderCreate {
 
     this.saving.set(true);
     this.error.set(null);
+    // [error-flow 1] The call; if it fails, errorInterceptor ([error-flow 2]) converts the error before error: below.
     this.orderApi.create(request).subscribe({
       // [form-flow 5] 201 Created: back to the list, where the new order is on top (newest first).
       next: (order) => {
@@ -122,8 +123,8 @@ export class OrderCreate {
         this.logger.info('order-form', `Created order #${order.id} (${order.region})`);
         void this.router.navigate(['/orders']); // navigation from code; returns a Promise we don't need
       },
-      // [form-flow 5] Any error: show it where it belongs.
-      error: (err: HttpErrorResponse) => {
+      // [form-flow 5] [error-flow 5] Any error, already an ApiError (errorInterceptor): show it where it belongs.
+      error: (err: ApiError) => {
         this.saving.set(false);
         this.showServerError(err);
       },
@@ -137,22 +138,22 @@ export class OrderCreate {
   }
 
   /**
-   * A 400 from order-service carries Problem Details with errors: { field: message }. Each message is put onto its
-   * control as a "server" error, so it appears under that field like a local one. Anything else becomes the
-   * general message at the top.
+   * A 400 from order-service lists the bad fields (ApiError.fieldErrors, from the Problem Details "errors" map).
+   * Each message is put onto its control as a "server" error, so it appears under that field like a local one.
+   * The message at the top: for a 403 this page says exactly what creating needs (more useful than the general
+   * sentence, which would repeat it); for anything else the general err.message.
    */
-  private showServerError(err: HttpErrorResponse): void {
-    const body = err.error as ProblemDetails | null;
-    if (err.status === 400 && body?.errors) {
-      for (const [field, message] of Object.entries(body.errors)) {
-        const control = this.form.get(field);
-        control?.setErrors({ server: message });
-        control?.markAsTouched();
-      }
-      this.error.set('order-service rejected some fields: see the messages below.');
-      return;
+  private showServerError(err: ApiError): void {
+    for (const [field, message] of Object.entries(err.fieldErrors)) {
+      const control = this.form.get(field);
+      control?.setErrors({ server: message });
+      control?.markAsTouched();
     }
-    this.error.set(messageFor(err));
+    this.error.set(
+      err.status === 403
+        ? 'Not allowed (403): creating needs a Writer or Admin role, the orders.write scope, and a region you were granted (see Who am I).'
+        : err.message,
+    );
   }
 }
 
@@ -176,18 +177,4 @@ function wholeNumber(control: AbstractControl): ValidationErrors | null {
 function maxTwoDecimals(control: AbstractControl): ValidationErrors | null {
   const value = control.value as number | null;
   return value != null && Math.round(value * 100) !== value * 100 ? { maxTwoDecimals: true } : null;
-}
-
-/** Errors that aren't about one field. Step 2.4 moves this into a shared error interceptor. */
-function messageFor(err: HttpErrorResponse): string {
-  switch (err.status) {
-    case 401:
-      return 'Not signed in, or the token expired (401): paste a new token on Who am I.';
-    case 403:
-      return 'Not allowed (403): creating needs a Writer or Admin role, the orders.write scope, and a region you were granted (see Who am I).';
-    case 0:
-      return 'No answer from order-service: is it running?';
-    default:
-      return `order-service answered ${err.status}.`;
-  }
 }
