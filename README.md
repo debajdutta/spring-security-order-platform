@@ -105,9 +105,10 @@ app and the tests, then commit.
 | 1.6 | Tests for all of the above | Jasmine, Karma, `TestBed`, mocking HTTP, spies | ✅ |
 | 2.1 | Who am I: a model, an API service, a pasted development token | Interfaces, typed HTTP, a token interceptor, loading/error state, `date` pipe | ✅ |
 | 2.2 | Order list from order-service | Models, list rendering, query parameters, paging, pipes | ✅ |
-| 2.3 | Create-order form | Reactive Forms, validators, submitting, navigation from code | next |
-| 2.4 | Error messages for every call | An error interceptor, Problem Details | |
-| 3 | Sign-in with Entra (Terraform app registration, MSAL, guard) | Guards, auth interceptor, OAuth 2.0 in a SPA | |
+| 2.3 | Create-order form | Reactive Forms, validators, submitting, navigation from code | ✅ |
+| 2.4 | Error messages for every call | An error interceptor, Problem Details | next |
+| 3 | Sign-in with Entra: a `/login` page, Terraform app registration, MSAL, guard (replaces the pasted token) | Guards, auth interceptor, OAuth 2.0 in a SPA | |
+| 3b (optional) | Also sign in with the platform's own auth-server (a choice on `/login`) | A generic OIDC client, two issuers | |
 | 4 | Tests for steps 2 and 3 | Testing components, forms, guards | |
 | 5 | Demo with Penn, Paige and Noah | | |
 
@@ -1118,4 +1119,113 @@ unsubscribes, so nothing keeps running.
 
 ```bash
 git add -A && git commit -m "2.2 order list with filter and paging"
+```
+
+---
+
+## 2.3 The create-order form: Reactive Forms
+
+**What and why.** The New order page becomes a real form that creates an order in order-service. It shows the
+standard way to build forms in Angular, **Reactive Forms**: the form is defined in the class (controls, initial
+values, validators), and the template only binds to it. Validation happens twice on purpose: in the form (instant
+feedback, mirroring order-service's rules) and in order-service (the one that counts). A field the server still
+rejects (400) gets its message under that field; a 403 (Paige is a Reader, or the region isn't yours) shows at
+the top.
+
+**Files**
+
+| File | Change | What to look at |
+|---|---|---|
+| `src/app/core/orders/order.model.ts` | changed | `CreateOrderRequest` (matches the Java record, rules listed in the comment); `ProblemDetails` (RFC 9457 error body, with `errors: { field: message }` for 400s) |
+| `src/app/core/orders/order-api.ts` | changed | `create(request)`: `http.post<Order>(url, request)`; HttpClient sends JSON |
+| `src/app/features/orders/order-create/order-create.ts` | replaced | `fb.group({...})` with typed controls (`fb.nonNullable.control('')`, `fb.control<number \| null>(1)`); built-in validators (`required`, `maxLength`, `min`, `max`) plus 3 **custom validators** (`notBlank`, `wholeNumber`, `maxTwoDecimals`); `errorFor(name)`; `submit()`: `markAllAsTouched()`, `getRawValue()`, `saving` signal, `create().subscribe(...)`, `router.navigate(['/orders'])`; a 400's field errors put on the controls with `setErrors({ server: msg })` |
+| `.../order-create.html` | replaced | `[formGroup]`, `formControlName`, `(ngSubmit)`; `<label for>` + `id`; `type="number"` inputs; `<select>` with `[ngValue]`; a message under each field; the submit button `[disabled]="saving()"` |
+| `.../order-create.scss` | replaced | Uses Angular's state classes: `input.ng-invalid.ng-touched` gets a red border |
+| `order-api.spec.ts`, `order-create.spec.ts` | changed / replaced | POST body; no messages at first; invalid form not sent and all messages shown; the server's rules mirrored; valid order trimmed, sent, button disabled while saving, navigate to `/orders`; 400 field message under the field; 403 at the top |
+
+**Follow one submit through the code: `[form-flow N]`**
+
+| # | Where | What happens |
+|---|---|---|
+| 1 | `order-create.html` | You type; each `formControlName` input updates its control, and its validators run again |
+| 2 | `order-create.ts` (`submit`) | Create (or Enter) fires `(ngSubmit)`; an invalid form is not sent: `markAllAsTouched()` shows every message |
+| 3 | `order-create.ts` | `getRawValue()` gives typed values; the request is built (names trimmed); `saving` disables the button |
+| 4 | `order-api.ts` (`create`) | `POST /api/v1/orders` with JSON; interceptors log it and add the token |
+| 5 | `order-create.ts` (`next` / `error`) | 201 → log and `router.navigate(['/orders'])` (newest first, so it's on top); 400 → messages onto the fields; 401/403/0 → a message at the top |
+| 6 | `order-create.ts` (`errorFor`), `.html` | Each field shows its first failing rule, only after it was touched |
+
+**Try it**
+
+1. order-service running (`entra` profile); on **Who am I** paste a token for **Penn** (Writer, region `EU`).
+2. Open **New order**, click **Create order** without filling anything: a message under every field.
+3. Fill it in with region **EU** → you land on **Orders** with the new order on top (status CREATED).
+4. Try region **US** as Penn → red 403 message (not your region). Paste **Paige**'s token (Reader) and try any
+   region → 403 (Readers can't create).
+5. `npm test`: 55 specs, 0 failures.
+
+**What you should see**
+
+- Messages appear only for fields you've touched; red borders on those fields (`ng-invalid ng-touched`).
+- `9.999` → "Unit price can have at most 2 decimals."; `2.5` items → "Quantity must be a whole number."; only
+  spaces in a name → "Customer name is required." (order-service's `@NotBlank` would reject it too).
+- While saving the button says **Creating…** and is disabled: one click, one order.
+- Console:
+  ```
+  [orders-ui] ... DEBUG http       POST /api/v1/orders ...
+  [orders-ui] ... INFO  http       POST /api/v1/orders -> 201 (63 ms)
+  [orders-ui] ... INFO  order-form Created order #24 (EU)
+  [orders-ui] ... INFO  router     Navigated to /orders (Orders)
+  ```
+- order-service's log: `Created order id=24 region=EU by=entra:...`.
+- Network → `orders` (POST) → **Payload**: the JSON you sent; **Response**: the saved order with `id`, `status`,
+  `totalAmount`, `createdBy`.
+
+**How it runs**
+
+The class builds the `FormGroup` once → `[formGroup]` and `formControlName` connect the inputs to it → every
+keystroke sets the control's value and re-runs its validators, which fill `control.errors` (or `null`) and the
+`ng-valid` / `ng-invalid` classes → `errorFor()` turns the first error into a sentence once the control is
+`touched` → Create fires `(ngSubmit)` → `submit()` refuses an invalid form, otherwise builds a typed
+`CreateOrderRequest` and calls `orderApi.create()` → the POST goes through the interceptors (token) and the proxy →
+order-service validates again, checks scope, role and region, saves, and answers 201 with the order → `next`
+navigates to `/orders`. On 400 the server's `errors` map is copied onto the matching controls; on 401/403 the
+message appears at the top and the button is enabled again.
+
+**How to explain it in an interview**
+
+- **Reactive vs template-driven forms:** reactive forms define the model in the class (`FormGroup`, `FormControl`,
+  `FormArray`), are synchronous, easy to test and to validate across fields; template-driven forms use
+  `[(ngModel)]` in the template (`FormsModule`), fine for very small forms. Most enterprise code uses reactive.
+- **Typed forms (Angular 14+):** `form.getRawValue()` is typed; `fb.nonNullable` controls reset to their initial
+  value instead of `null`. *Older code* is untyped (`FormGroup` of `any`).
+- **Validators:** built-ins (`required`, `min`, `max`, `minLength`, `maxLength`, `pattern`, `email`); a custom
+  validator is a function `(control) => ValidationErrors | null`; group-level validators compare fields (e.g.
+  "end date after start date"); async validators call the server (e.g. "is this name taken?").
+- **Control state:** `valid/invalid`, `touched/untouched` (blurred once), `dirty/pristine` (changed once),
+  `pending` (async validator running), and matching CSS classes `ng-*`. Show errors when `touched` (or after a
+  submit attempt), not on an untouched empty form.
+- **Client validation is for the user, server validation is for security:** anyone can bypass the browser. The
+  form mirrors the server's rules; the server's 400 answer (Problem Details) is still mapped back onto the fields.
+- **Double submit:** disable the button while saving (here), or in RxJS use `exhaustMap` on a stream of clicks
+  (ignores new clicks while a save is running).
+- **`(ngSubmit)` vs `(click)`:** `ngSubmit` also fires on Enter and stops the browser's default form post (page
+  reload).
+- **Navigation from code:** `inject(Router).navigate(['/orders'])` (or `navigateByUrl('/orders')`); returns a
+  Promise.
+- **Signal Forms** (experimental in Angular 21) are the coming alternative: the form model is a signal. Reactive
+  Forms remain the standard for now.
+
+**Exercise**
+
+1. Add `Validators.minLength(3)` to `product` and a matching line in `errorFor()`
+   (`if (e['minlength']) return ...`): "ab" now shows a message. Remove it again.
+2. Remove `notBlank` from `customerName`, enter only spaces and submit: the form sends it, and order-service
+   answers 400 with `errors.customerName`, which appears under the field (the server-error path). Put it back.
+3. Temporarily remove `[disabled]="saving()"` from the button, throttle the network to "Slow 3G" and
+   double-click Create: two POSTs, two orders. Put it back (and delete the extra order in Postman as Ada).
+
+**Commit**
+
+```bash
+git add -A && git commit -m "2.3 create-order form with reactive forms"
 ```

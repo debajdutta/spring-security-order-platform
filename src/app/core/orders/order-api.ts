@@ -2,7 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { Order, OrderQuery, Page } from './order.model';
+import { CreateOrderRequest, Order, OrderQuery, Page } from './order.model';
 
 /**
  * The orders part of order-service's API: one method per endpoint, each returning a typed Observable.
@@ -34,5 +34,17 @@ export class OrderApi {
       params = params.set('status', query.status);
     }
     return this.http.get<Page<Order>>(this.baseUrl, { params });
+  }
+
+  /**
+   * [form-flow 4] POST /api/v1/orders with the new order as JSON  →  201 Created, body = the saved order (with its id,
+   * status CREATED, totalAmount, createdBy...). HttpClient turns the object into JSON and sets
+   * Content-Type: application/json by itself.
+   *
+   * Phase 5 on the server: creating needs the orders.write scope AND the Writer (or Admin) role, and the region must
+   * be one you were granted; otherwise 403. Invalid fields → 400 with Problem Details listing them.
+   */
+  create(request: CreateOrderRequest): Observable<Order> {
+    return this.http.post<Order>(this.baseUrl, request);
   }
 }

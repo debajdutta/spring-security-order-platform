@@ -42,4 +42,17 @@ describe('OrderApi', () => {
     expect(req.request.urlWithParams).toBe('/api/v1/orders?page=2&size=10&sort=id,desc&status=SHIPPED');
     req.flush(testPage([]));
   });
+
+  it('creates an order with POST and returns the saved one', () => {
+    const request = { customerName: 'Jane Smith', product: 'Widget', quantity: 3, unitPrice: 9.5, region: 'EU' as const };
+    let saved: Order | undefined;
+    api.create(request).subscribe((order) => (saved = order));
+
+    const req = httpMock.expectOne('/api/v1/orders');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual(request); // sent as JSON
+    req.flush(testOrder({ id: 42 }), { status: 201, statusText: 'Created' });
+
+    expect(saved?.id).toBe(42);
+  });
 });

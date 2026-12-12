@@ -61,3 +61,25 @@ export interface OrderQuery {
   page: number;
   size: number;
 }
+
+/**
+ * POST /api/v1/orders body: order-service's CreateOrderRequest record. The server validates it again
+ * (@NotBlank, @Size(max=100), @Min(1) @Max(10000), @DecimalMin("0.01") @Digits(fraction=2), @NotNull region);
+ * the form's validators mirror these rules so the user hears about mistakes before sending.
+ */
+export interface CreateOrderRequest {
+  customerName: string;
+  product: string;
+  quantity: number;
+  unitPrice: number;
+  region: Region;
+}
+
+/** order-service's error body (RFC 9457 Problem Details). A 400 from validation adds errors: { field: message }. */
+export interface ProblemDetails {
+  type?: string;
+  title?: string;
+  status?: number;
+  detail?: string;
+  errors?: Record<string, string>;
+}
