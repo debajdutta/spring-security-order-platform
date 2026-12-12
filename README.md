@@ -108,7 +108,10 @@ app and the tests, then commit.
 | 2.3 | Create-order form | Reactive Forms, validators, submitting, navigation from code | ✅ |
 | 2.4 | Error messages for every call | An error interceptor, Problem Details | ✅ |
 | 2.5 | A global `ErrorHandler` for bugs nobody caught | Replacing `ErrorHandler`, uncaught errors and Promise rejections | ✅ |
-| 3 | (next) Sign-in with Entra: a `/login` page, Terraform app registration, MSAL, guard (replaces the pasted token) | Guards, auth interceptor, OAuth 2.0 in a SPA | |
+| 3.1 | The app's own Entra registration (Terraform, `infra/entra-spa`) | SPA platform, PKCE, delegated scopes, admin consent, two teams' Terraform | ✅ |
+| 3.2 | MSAL Angular and a `/login` page (Sign in with Microsoft) | MSAL configuration, redirect flow, signed-in account | next |
+| 3.3 | Guard the pages, MSAL's token interceptor, sign-out | Route guards, protected resource map | |
+| 3.4 | Remove the pasted-token pieces; tests | | |
 | 3b (optional) | Also sign in with the platform's own auth-server (a choice on `/login`) | A generic OIDC client, two issuers | |
 | 4 | Tests for steps 2 and 3 | Testing components, forms, guards | |
 | 5 | Demo with Penn, Paige and Noah | | |
@@ -1468,6 +1471,78 @@ go to monitoring.
 
 ```bash
 git add -A && git commit -m "2.5 global error handler"
+```
+
+---
+
+## 3.1 The app's own Entra registration (Terraform)
+
+**What and why.** Until now the token came from Postman, so order-service saw the **Postman** client. A browser
+app needs its **own** client in Entra, registered as a **single-page application** (SPA): the only kind that lets
+the browser redeem the sign-in code itself, with **PKCE** and **without a secret** (a browser can't keep one). This
+step creates that registration with Terraform. The app itself doesn't change yet; signing in comes in 3.2.
+
+**Two teams, one tenant.** Think of it as a UI team and a backend team. The backend team (the platform's
+`infra/entra`) owns the API registration, its scopes `Orders.Read` / `Orders.Write`, the app roles and the test
+users. The UI team (this project's `infra/entra-spa`) owns only its own client, has its **own Terraform state**,
+and **reads** the API through data sources. The contract between them (tenant, prefix, scope names, the API's
+`api://` URI, the roles) is written down in `infra/entra-spa/README.md`.
+
+**Files**
+
+| File | What to look at |
+|---|---|
+| `infra/entra-spa/versions.tf` | `azuread ~> 3.10`, `local ~> 2.5` (same as the platform); provider signs in with your `az login` session |
+| `infra/entra-spa/variables.tf` | `tenant_id`, `name_prefix` (must match the platform: `ssop`), `redirect_uri` (`http://localhost:4200/`, must match MSAL exactly) |
+| `infra/entra-spa/main.tf` | **Reads:** `data "azuread_application" "api"` by display name `ssop-order-service-api` (client ID + `oauth2_permission_scope_ids`), the API's service principal, Microsoft Graph. **Creates:** `azuread_application.orders_ui` with `single_page_application { redirect_uris }` and `required_resource_access` (API scopes + `openid profile offline_access`), its service principal, two delegated permission grants (admin consent) |
+| `infra/entra-spa/outputs.tf` | Outputs `orders_ui_client_id`, `authority`, `api_scopes`; writes `src/environments/entra.local.ts` |
+| `infra/entra-spa/terraform.tfvars.example` | Copy to `terraform.tfvars` with the platform's tenant ID and prefix |
+| `infra/entra-spa/README.md` | What gets created and what doesn't, the team contract, run, verify, troubleshooting, remove |
+| `.gitignore` | Adds `src/environments/entra.local.ts` and the Terraform files that must never be committed (`.terraform/`, state, `terraform.tfvars`, plan files) |
+
+**Try it** (on your Mac; full details in `infra/entra-spa/README.md`)
+
+```bash
+cd ~/Coding/Angular/orders-ui/infra/entra-spa
+cp terraform.tfvars.example terraform.tfvars          # same tenant_id and name_prefix as the platform
+az login --tenant <tenant-id> --allow-no-subscriptions
+terraform init
+terraform plan -out spa.tfplan                         # review: 5 to add, 0 to change, 0 to destroy
+terraform apply spa.tfplan
+terraform plan                                         # No changes.
+```
+
+**What you should see**
+
+- The plan lists exactly: `azuread_application.orders_ui`, `azuread_service_principal.orders_ui`, the grants
+  `orders_ui_api` and `orders_ui_graph`, and `local_file.angular_config`. Nothing to change or destroy (the API is
+  only read).
+- Entra admin center → App registrations → **ssop-orders-ui** → **Authentication**: *Single-page application*,
+  `http://localhost:4200/`. **API permissions**: `Orders.Read`, `Orders.Write`, `openid`, `profile`,
+  `offline_access`, all **Granted for <tenant>**.
+- `src/environments/entra.local.ts` with `tenantId`, `clientId`, `authority`, `redirectUri`, `apiScopes`; `git status`
+  doesn't show it.
+- The Angular app works exactly as before (nothing reads the new file yet).
+
+**How to explain it in an interview**
+
+- **SPA vs web vs public (mobile/desktop) client in Entra:** a SPA redirect URI enables the CORS-enabled token
+  endpoint so the browser can redeem the code with PKCE and no secret; a web app is a confidential client with a
+  secret or certificate (that's the BFF in phase 8); mobile/desktop is for native apps (Postman).
+- **Authorization Code + PKCE:** the browser makes a random `code_verifier`, sends its hash (`code_challenge`) to
+  `/authorize`, gets a code back on the redirect URI, and redeems code + verifier at `/token`. A stolen code is
+  useless without the verifier. The implicit flow (tokens in the URL) is deprecated.
+- **Delegated permissions vs app roles:** `scp` (Orders.Read/Write) says what **this app** may do on the user's
+  behalf; `roles` (Orders.Reader/Writer/Admin) says what **the user** may do. order-service checks both, so
+  Paige gets `Orders.Write` in `scp` but is still refused (Reader role).
+- **Admin consent:** granting the delegated permissions once for the tenant, so users aren't asked.
+- **Infrastructure as code across teams:** separate state per team; read the other team's resources with data
+  sources (by name), never change them; write the contract down.
+
+**Commit**
+
+```bash
+git add -A && git commit -m "3.1 entra spa registration with terraform"
 ```
 
 ---

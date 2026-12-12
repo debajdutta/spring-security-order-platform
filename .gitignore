@@ -42,3 +42,12 @@ __screenshots__/
 # System files
 .DS_Store
 Thumbs.db
+
+# Entra / Terraform (step 3.1): IDs, state and secrets never go into git
+/src/environments/entra.local.ts
+/infra/entra-spa/.terraform/
+/infra/entra-spa/.terraform.lock.hcl.bak
+/infra/entra-spa/terraform.tfstate
+/infra/entra-spa/terraform.tfstate.*
+/infra/entra-spa/terraform.tfvars
+/infra/entra-spa/*.tfplan
