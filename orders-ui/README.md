@@ -8,7 +8,9 @@ concept it shows, how to check it works, and how to explain it in an interview.
 **Stack:** Angular 21 (standalone components, signals, zoneless) · TypeScript 5.9 · RxJS 7 · Jasmine + Karma ·
 later MSAL Angular v5 (Entra sign-in) and Terraform (the Entra app registration).
 
-A finished version of phase 1 is kept next to this folder in `../orders-ui-reference` for comparison.
+**Where it lives:** a side track of the platform (branch `assignment/angular-spa`), the browser client for
+order-service. order-service is unchanged; commands below run from this `orders-ui/` folder unless they say otherwise.
+The step commits (`1.0` … `3.x`) were made while it was a separate project and were brought in with `git subtree`.
 
 ## Commands
 
@@ -123,7 +125,7 @@ app and the tests, then commit.
 **What was run**
 
 ```bash
-cd ~/Coding/Angular
+cd ~/Coding/Angular   # originally created in its own folder; later moved into the platform as orders-ui/
 npx @angular/cli@21 new orders-ui --style=scss --ssr=false --test-runner=karma
 ```
 
@@ -1503,7 +1505,7 @@ and **reads** the API through data sources. The contract between them (tenant, p
 **Try it** (on your Mac; full details in `infra/entra-spa/README.md`)
 
 ```bash
-cd ~/Coding/Angular/orders-ui/infra/entra-spa
+cd orders-ui/infra/entra-spa                            # from the repository root
 cp terraform.tfvars.example terraform.tfvars          # same tenant_id and name_prefix as the platform
 az login --tenant <tenant-id> --allow-no-subscriptions
 terraform init
@@ -1557,7 +1559,7 @@ see. DevTools open on **Console** (Verbose on) and **Network**.
 | # | Do | Expect |
 |---|---|---|
 | S1 | Terminal 1: `cd <platform repo>/order-service && SPRING_PROFILES_ACTIVE=entra ./start.sh --skip-tests` | `Started OrderServiceApplication` |
-| S2 | Terminal 2: `cd ~/Coding/Angular/orders-ui && npm start`; open <http://localhost:4200> | Badge **order-service: up** (green) |
+| S2 | Terminal 2: `cd orders-ui && npm start` (from the repository root); open <http://localhost:4200> | Badge **order-service: up** (green) |
 | S3 | Postman, order-service collection, Entra folders: get an access token for **Penn**, **Paige** and **Noah** (Authorization → Get New Access Token → copy) | Three `eyJ...` strings (they expire after about an hour) |
 | S4 | Postman as **Ada** (admin): `PUT /api/v1/admin/region-grants/entra:<penn oid>` body `{"regions":["EU"]}`, and the same for Paige with `["US"]`. Get each `oid` from **Who am I** (T2 below) first | 200; skip if already granted |
 

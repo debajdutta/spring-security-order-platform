@@ -164,6 +164,7 @@ Notes for older tags:
   - [x] Step 5.5: field-level access: customer name masked for Readers (DTOs), no filtering/sorting on it
   - [x] Step 5.6: the access matrix: one table-driven test, every caller kind × operation × own / other region
   - [x] Wrap-up: final READMEs, merged to `main` as `v0.5.0-phase5`
+- [ ] *Side track (in progress, branch `assignment/angular-spa`): browser client:* an Angular single-page app (`orders-ui/`) that signs in with Microsoft Entra (Authorization Code + PKCE) and calls order-service under the same rules (scopes, roles, regions, masking); order-service unchanged. See [orders-ui/README.md](orders-ui/README.md)
 - [ ] *Side track (planned): business rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer
 - [ ] auth-server persistence: users, clients and authorizations in a database; a persistent signing key
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)

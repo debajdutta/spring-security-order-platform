@@ -7,7 +7,7 @@ Postman, which belongs to the Postman client. This Terraform configuration regis
 test users see no consent prompt.
 
 **Two teams, one tenant.** The API registration, its scopes and roles, and the test users are owned by the
-platform repository's `infra/entra` (the backend team). This configuration (the UI team) only **reads** them and
+platform's `infra/entra` at the repository root (the backend team). This configuration (the UI team) only **reads** them and
 creates the UI's own registration, in its **own Terraform state**. Neither can change the other's resources.
 
 ## What gets created
@@ -47,7 +47,7 @@ If the backend team renames a scope or recreates the API registration, run `terr
 ## Run
 
 ```bash
-cd ~/Coding/Angular/orders-ui/infra/entra-spa
+cd orders-ui/infra/entra-spa                     # from the repository root
 cp terraform.tfvars.example terraform.tfvars     # same tenant_id and name_prefix as the platform
 terraform init
 terraform plan -out spa.tfplan
