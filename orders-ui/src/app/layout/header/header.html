@@ -1,0 +1,33 @@
+<header class="header">
+  <!-- The brand links home too. routerLink on any element turns a click into in-app navigation (no page reload). -->
+  <a class="brand" routerLink="/orders">{{ appName() }}</a>
+
+  <nav class="nav">
+    @for (link of links; track link.path) {
+      <!--
+        [routerLink]="link.path"           navigate to this path on click; renders a real href, so
+                                            "open in new tab" and the address bar work
+        routerLinkActive="active"          add the CSS class 'active' while the URL matches this link
+        [routerLinkActiveOptions]="..."    exact: true, so /orders is not also active on /orders/new
+      -->
+      <a [routerLink]="link.path" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
+        {{ link.label }}
+      </a>
+    }
+  </nav>
+
+  <!--
+    The badge reads a signal from a service: health.status(). When the service sets a new value, only this button
+    re-renders. Clicking it runs the check again (no page reload needed after starting order-service).
+  -->
+  <button
+    type="button"
+    class="status"
+    [class.up]="health.status() === 'up'"
+    [class.down]="health.status() === 'down'"
+    title="Click to check again"
+    (click)="health.check()"
+  >
+    order-service: {{ health.status() }}
+  </button>
+</header>

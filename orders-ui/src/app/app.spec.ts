@@ -1,0 +1,76 @@
+import { Location } from '@angular/common';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { App } from './app';
+import { routes } from './app.routes';
+import { Logger } from './core/logging/logger';
+
+describe('App', () => {
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [App],
+      // the real route table; HttpClient answered by HttpTestingController (App checks health on start)
+      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()],
+    }).compileComponents();
+  });
+
+  it('should create the app', () => {
+    const fixture = TestBed.createComponent(App);
+    expect(fixture.componentInstance).toBeTruthy();
+  });
+
+  it('renders the header with the app name', async () => {
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('app-header .brand')?.textContent).toContain('Orders UI');
+  });
+
+  // RouterTestingHarness navigates like a user typing a URL and waits until the (lazy) page has rendered.
+  it('shows the New order page and highlights its link at /orders/new', async () => {
+    const harness = await RouterTestingHarness.create();
+    const fixture = TestBed.createComponent(App);
+    await harness.navigateByUrl('/orders/new');
+    await fixture.whenStable();
+    const compiled = fixture.nativeElement as HTMLElement;
+
+    expect(compiled.querySelector('main h2')?.textContent).toBe('New order');
+    expect(compiled.querySelector('.nav a.active')?.textContent?.trim()).toBe('New order');
+  });
+
+  it('redirects the root URL to /orders', async () => {
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/');
+    expect(TestBed.inject(Location).path()).toBe('/orders');
+  });
+
+  it('shows "Page not found" for an unknown URL', async () => {
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/nonsense');
+    expect(harness.routeNativeElement?.textContent).toContain('Page not found');
+  });
+
+  it('logs "Started" once when the app starts', () => {
+    // Replace the real Logger with a spy object: the component gets it through DI and never knows the difference.
+    const logger = jasmine.createSpyObj<Logger>('Logger', ['debug', 'info', 'warn', 'error']);
+    TestBed.overrideProvider(Logger, { useValue: logger });
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges(); // first change detection runs ngOnInit
+
+    expect(logger.info).toHaveBeenCalledOnceWith('app', 'Started');
+  });
+
+  it('checks order-service health on start and shows "up" in the header', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges(); // ngOnInit -> health.check() -> GET /actuator/health
+
+    TestBed.inject(HttpTestingController).expectOne('/actuator/health').flush({ status: 'UP' });
+    await fixture.whenStable();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('.status')?.textContent).toContain('up');
+  });
+});

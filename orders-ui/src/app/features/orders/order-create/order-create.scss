@@ -1,0 +1,88 @@
+.card {
+  max-width: 640px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 20px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 14px;
+  flex: 1;
+
+  label {
+    font-weight: 500;
+  }
+
+  input,
+  select {
+    padding: 6px 8px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    font: inherit;
+  }
+}
+
+.row {
+  display: flex;
+  gap: 16px;
+}
+
+// Angular adds state classes to every form control: ng-valid / ng-invalid, ng-touched / ng-untouched,
+// ng-dirty / ng-pristine. Here: a red border only once the user has touched an invalid field.
+input.ng-invalid.ng-touched,
+select.ng-invalid.ng-touched {
+  border-color: #dc2626;
+}
+
+.field-error {
+  color: #b91c1c;
+}
+
+.hint {
+  color: #6b7280;
+  font-size: 0.9rem;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+// Shared look for both buttons; primary = blue (the main action), secondary = outlined (Reset).
+button.primary,
+button.secondary {
+  padding: 6px 14px;
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+}
+
+button.secondary {
+  border: 1px solid #d1d5db;
+  background: #fff;
+  color: #374151;
+
+  &:hover:not(:disabled) {
+    background: #f3f4f6;
+  }
+}
+
+button.primary {
+  border: 1px solid #2563eb;
+  background: #2563eb;
+  color: #fff;
+}
+
+.error {
+  color: #991b1b;
+}

@@ -1,0 +1,95 @@
+<!--
+  Orders page template. "[list-flow N]" comments mark the path of one load (see order-list.ts and the README).
+-->
+<div class="title-row">
+  <h2>Orders</h2>
+  <a class="button" routerLink="/orders/new">New order</a>
+</div>
+
+<!-- [list-flow 1] The user's choices: each control calls a method that changes a signal in order-list.ts. -->
+<div class="toolbar">
+  <label>
+    Status
+    <!--
+      #statusSelect names the <select> so (change) can pass its value. [value] keeps the dropdown in sync with the
+      status signal (e.g. after a reload of the page component).
+    -->
+    <select #statusSelect [value]="status()" (change)="setStatus(statusSelect.value)">
+      <option value="">All</option>
+      @for (s of statuses; track s) {
+        <option [value]="s">{{ s }}</option>
+      }
+    </select>
+  </label>
+  <button type="button" (click)="reload()">Reload</button>
+</div>
+
+<!--
+  [list-flow 6] The template reads ONE signal, state(), and shows loading, an error or the table.
+  "@if (state(); as s)" reads it once into s for the whole block.
+-->
+@if (state(); as s) {
+  @if (s.loading) {
+    <p>Loading…</p>
+  } @else if (s.error) {
+    <p class="error" role="alert">
+      {{ s.error }}
+      <!-- Until step 3 the token is pasted on the Who am I page. -->
+      <a routerLink="/me">Who am I</a>
+    </p>
+  } @else if (s.page; as page) {
+    @if (page.content.length === 0) {
+      <p class="empty">
+        No orders to show. order-service only returns orders in the regions you were granted: check
+        <a routerLink="/me">Who am I</a>.
+      </p>
+    } @else {
+      <table class="orders">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Customer</th>
+            <th>Product</th>
+            <th class="num">Qty</th>
+            <th class="num">Unit price</th>
+            <th class="num">Total</th>
+            <th>Status</th>
+            <th>Region</th>
+            <th>Created</th>
+          </tr>
+        </thead>
+        <tbody>
+          <!-- track order.id: Angular reuses the row for the same order when the list changes. -->
+          @for (order of page.content; track order.id) {
+            <tr>
+              <td>{{ order.id }}</td>
+              <!-- Shown as received: order-service masks it ("J*** S***") for Readers. -->
+              <td>{{ order.customerName }}</td>
+              <td>{{ order.product }}</td>
+              <td class="num">{{ order.quantity }}</td>
+              <!--
+                PIPES format values for display only:
+                  number: '1.2-2'  at least 1 integer digit, exactly 2 decimals → 1,234.50
+                  (currency: 'EUR' would add a symbol; orders don't carry a currency, so we don't guess one)
+                  date: 'short'    the ISO string from order-service → 12/12/26, 9:03 AM (in your time zone)
+              -->
+              <td class="num">{{ order.unitPrice | number: '1.2-2' }}</td>
+              <td class="num">{{ order.totalAmount | number: '1.2-2' }}</td>
+              <!-- [class]="..." sets a class from an expression: status-created, status-shipped... -->
+              <td><span [class]="'status status-' + order.status.toLowerCase()">{{ order.status }}</span></td>
+              <td>{{ order.region }}</td>
+              <td>{{ order.createdAt | date: 'short' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+
+      <!-- [list-flow 1] Paging: [disabled] is a property binding that turns the button off at the ends. -->
+      <div class="pager">
+        <button type="button" (click)="previous()" [disabled]="page.page === 0">Previous</button>
+        <span>{{ pageLabel() }} · {{ page.totalElements }} orders</span>
+        <button type="button" (click)="next()" [disabled]="page.page + 1 >= page.totalPages">Next</button>
+      </div>
+    }
+  }
+}

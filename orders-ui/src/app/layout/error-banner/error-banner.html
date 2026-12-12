@@ -1,0 +1,7 @@
+<!-- [error-flow 4] [bug-flow 4] Shown while SystemErrors holds a message; reading errors.latest() re-renders it when that changes. -->
+@if (errors.latest(); as error) {
+  <div class="banner" role="alert">
+    <span>{{ error.message }}</span>
+    <button type="button" aria-label="Dismiss" (click)="errors.dismiss()">×</button>
+  </div>
+}
