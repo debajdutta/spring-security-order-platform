@@ -15,6 +15,8 @@ A finished version of phase 1 is kept next to this folder in `../orders-ui-refer
 ```bash
 npm start            # ng serve: dev server on http://localhost:4200, reloads on save (Ctrl+C to stop)
 npm test             # ng test: Karma opens Chrome, runs the Jasmine specs, re-runs on save (Ctrl+C to stop)
+npm run test:ci      # the tests once, headless, then exit (what a CI pipeline runs)
+npm run test:coverage  # the same, plus a coverage report in coverage/orders-ui/index.html
 npm run build        # ng build: production build into dist/orders-ui
 npx ng generate ...  # create components, services etc. (short: npx ng g c <path>)
 ```
@@ -100,8 +102,11 @@ app and the tests, then commit.
 | 1.3 | A `Logger` service | Services, dependency injection, `inject()` | ✅ |
 | 1.4 | Settings, dev-server proxy, `HttpClient`, order-service health badge | HTTP, Observables and RxJS, signals, proxy | ✅ |
 | 1.5 | HTTP logging interceptor, page titles and navigation logs | Interceptors, replacing a framework service | ✅ |
-| 1.6 | Tests for all of the above | Jasmine, Karma, `TestBed`, mocking HTTP, spies | next |
-| 2 | Orders: API service, Who am I, order list, create form, error messages | Models, Reactive Forms, error handling | |
+| 1.6 | Tests for all of the above | Jasmine, Karma, `TestBed`, mocking HTTP, spies | ✅ |
+| 2.1 | Who am I: a model, an API service, a pasted development token | Interfaces, typed HTTP, a token interceptor, loading/error state, `date` pipe | ✅ |
+| 2.2 | Order list from order-service | Models, list rendering, query parameters, paging, pipes | ✅ |
+| 2.3 | Create-order form | Reactive Forms, validators, submitting, navigation from code | next |
+| 2.4 | Error messages for every call | An error interceptor, Problem Details | |
 | 3 | Sign-in with Entra (Terraform app registration, MSAL, guard) | Guards, auth interceptor, OAuth 2.0 in a SPA | |
 | 4 | Tests for steps 2 and 3 | Testing components, forms, guards | |
 | 5 | Demo with Penn, Paige and Noah | | |
@@ -727,4 +732,390 @@ npm test       # 29 specs, 0 failures
 
 ```bash
 git add -A && git commit -m "1.5 logging interceptor and title strategy"
+```
+
+---
+
+## 1.6 The tests, explained
+
+**What and why.** Every step so far came with tests; this step explains how they work, so you can read, write
+and talk about them. It also adds two scripts (run once for CI; run with a coverage report) and makes the test
+output quiet: only real warnings, not the app's DEBUG and INFO lines.
+
+**The tools**
+
+| Tool | Role |
+|---|---|
+| **Jasmine** | The test framework: `describe` (a group), `it` (one test), `expect(...).toBe(...)` (an assertion), `beforeEach`/`afterEach`, spies |
+| **Karma** | The runner: opens a real browser (Chrome), loads the compiled tests into it, reports results to the terminal and the browser page |
+| **`@angular/build:unit-test`** (in `angular.json` → `test`, with `"runner": "karma"`) | Angular's test builder: compiles the specs with esbuild, then hands them to Karma. No `karma.conf.js` needed. New Angular 21 projects default to `"runner": "vitest"` instead |
+| **`TestBed`** (Angular) | Builds a small Angular environment per test: an injector with the providers you list, and components you can render |
+
+**Files**
+
+| File | Change | What |
+|---|---|---|
+| `package.json` | changed | Scripts `test:ci` (`ng test --watch=false --browsers=ChromeHeadless`) and `test:coverage` (the same plus `--coverage`) |
+| `src/app/core/logging/logger.ts` | changed | `LOG_LEVEL`'s default `factory` is now `'warn'`. Tests never load `app.config.ts`, so they get the default and stay quiet; the app still gets its level from `app.config.ts` |
+| `src/app/core/logging/logger.spec.ts` | changed | The format test now provides `LOG_LEVEL: 'debug'` itself instead of relying on the default: a test should state what it depends on |
+
+**Try it**
+
+```bash
+npm run test:ci          # TOTAL: 29 SUCCESS, and no [orders-ui] DEBUG/INFO lines in between
+npm run test:coverage    # then open coverage/orders-ui/index.html in a browser
+```
+
+Two `WARN health order-service is not reachable` lines still appear: they come from the tests that make the health
+check fail on purpose. Warnings are kept on purpose; they'd be worth seeing if they appeared unexpectedly.
+
+Coverage is about **99% of lines**. Click into a file in the report: green lines ran during the tests, red ones
+didn't. (`coverage/` is in `.gitignore`.)
+
+### The specs and what each one teaches
+
+| Spec file | Tests | Technique |
+|---|---|---|
+| `app.spec.ts` | App creates; header shows the name; `/orders/new` shows that page with its link active; `/` → `/orders`; unknown URL → "Page not found"; "Started" logged once; health "up" shown | Real routes with `RouterTestingHarness`; `TestBed.overrideProvider` to swap in a spy Logger; HTTP answered by `HttpTestingController` |
+| `layout/header/header.spec.ts` | Creates; shows the name from its input; one real `href` per link; badge shows status and re-checks on click | `componentRef.setInput(...)` for an `input.required`; clicking DOM elements; reading classes |
+| `core/logging/logger.spec.ts` | Singleton; line format; level filter | `spyOn(console, 'info')`; overriding an `InjectionToken`; `jasmine.stringMatching(/regex/)` |
+| `core/health/backend-health.spec.ts` | checking → up / down / error | `HttpTestingController`: `expectOne`, `flush` (body or error status), `verify` |
+| `core/http/logging-interceptor.spec.ts` | 200 → INFO, 403 → WARN, cancelled, no token in logs | Registering an interceptor the way the app does; `req.cancelled`; `calls.allArgs()` |
+| `core/routing/app-title-strategy.spec.ts` | Tab title; navigation logged | Providing a replacement (`useClass`) in a test; reading `Title` |
+| `features/**/*.spec.ts` | "should create" (generated by the CLI) | The smallest component test |
+
+### Anatomy of a component test (from `header.spec.ts`)
+
+```ts
+describe('Header', () => {                       // a group of tests (a "suite")
+  let fixture: ComponentFixture<Header>;          // the test's handle on one rendered component
+
+  beforeEach(async () => {                        // runs before EVERY it(): each test starts clean
+    await TestBed.configureTestingModule({
+      imports: [Header],                          // standalone component under test
+      providers: [provideRouter([]),              // what it needs: a router (routerLink) ...
+                  provideHttpClient(), provideHttpClientTesting()],   // ... and a fake backend
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(Header);    // create it (not on the screen; in a test DOM)
+    fixture.componentRef.setInput('appName', 'Orders UI');            // what a parent would pass
+    await fixture.whenStable();                   // let Angular render
+  });
+
+  it('shows the app name passed in by the parent', () => {
+    const brand = fixture.nativeElement.querySelector('.brand');      // query the rendered HTML
+    expect(brand?.textContent).toContain('Orders UI');                // assert
+  });
+});
+```
+
+The pattern for every test is **Arrange** (configure and create), **Act** (click, call, navigate, flush a
+response), **Assert** (`expect`).
+
+### Faking things: spies and test doubles
+
+| Need | How | Seen in |
+|---|---|---|
+| Replace a whole service | `jasmine.createSpyObj<Logger>('Logger', ['debug', 'info', 'warn', 'error'])` + `{ provide: Logger, useValue: spy }` or `TestBed.overrideProvider(...)` | interceptor, title strategy, app specs |
+| Watch one existing function | `spyOn(console, 'info')` (replaced for this test only) | logger spec |
+| Make a spy return something | `spy.getOrders.and.returnValue(of([...]))` | step 2 |
+| Check calls | `toHaveBeenCalled()`, `toHaveBeenCalledWith(...)`, `toHaveBeenCalledOnceWith(...)`, `calls.count()`, `calls.allArgs()` | several |
+| Fake HTTP | `provideHttpClientTesting()` + `HttpTestingController`: `expectOne(url)`, `.flush(body)` / `.flush(x, { status: 403 })`, `verify()` | health, interceptor, header, app |
+| Fake navigation | `RouterTestingHarness.create()` + `navigateByUrl('/me')` | app, title strategy |
+
+### Useful matchers
+
+`toBe` (same value or same object: `===`), `toEqual` (same content, deep), `toContain` (string or array),
+`toBeTrue()` / `toBeTruthy()`, `toMatch(/regex/)`, `toThrowError(...)`, and `jasmine.any(Number)`,
+`jasmine.objectContaining({...})`, `jasmine.stringMatching(/.../)` inside `toHaveBeenCalledWith`.
+
+### Running fewer tests
+
+- `fit(...)` / `fdescribe(...)`: run **only** these. `xit(...)` / `xdescribe(...)`: skip these. Remove before
+  committing; a forgotten `fit` silently skips everything else.
+- `npx ng test --include src/app/core` (a folder) or `--include src/app/core/health/backend-health.spec.ts` (one file).
+- In Karma's Chrome page: click a test name to run just that one.
+
+### How to explain it in an interview
+
+- **Unit vs integration vs end-to-end:** these specs are unit and component tests (one class or component, fakes
+  around it; milliseconds each). End-to-end tests (Cypress, Playwright) drive the real app in a browser against a
+  real or stubbed backend. The testing pyramid: many unit tests, fewer integration, a handful of e2e.
+- **What to test in a component:** what the user sees and does (rendered text, clicks, emitted outputs), not
+  private methods. In a service: its public methods and the HTTP calls it makes (URL, method, body) and how it
+  handles answers and errors.
+- **Why fake HTTP:** tests must be fast and repeatable, and must not need order-service running. The fake also
+  lets you produce errors (403, 500) on demand.
+- **`afterEach(() => httpMock.verify())`** fails a test that made an unexpected request: it catches accidental
+  duplicate calls.
+- **Zoneless testing:** without zone.js, `fakeAsync` / `tick` (which need zone.js) aren't available; use
+  `await fixture.whenStable()` (as here), or `jasmine.clock()` for timers. *Older apps* use `fakeAsync`, `tick`,
+  `flush` and `waitForAsync` a lot.
+- **Karma vs Vitest:** Karma is deprecated and Angular 21 defaults new projects to Vitest (`describe`/`it`/`expect`
+  look the same; spies are `vi.fn()` / `vi.spyOn`). There's a schematic to migrate Jasmine tests; many existing
+  codebases (banks included) still run Jasmine + Karma.
+- **CI:** `--watch=false --browsers=ChromeHeadless` runs once without a window and exits with a non-zero code if a
+  test fails, which fails the pipeline.
+
+### Exercise
+
+1. In `backend-health.spec.ts` change the "up" test's `it(` to `fit(`: Karma runs 1 spec and skips the other 28. Change it back.
+2. Comment out `httpMock.expectOne('/actuator/health').flush({ status: 'UP' });` in the "up" test: it fails twice,
+   once on the status and once in `verify()` ("Expected no open requests"). Put it back.
+3. In `header.spec.ts`, in the badge test, change `expect(badge.textContent).toContain('up')` to
+   `expect(badge.textContent).toBe('order-service: up')`: it fails, because the template puts spaces and line breaks
+   around the text. `toContain`, or `textContent?.trim()` with `toBe`, avoids that. Change it back.
+
+**Commit**
+
+```bash
+git add -A && git commit -m "1.6 tests explained, test:ci and coverage"
+```
+
+---
+
+## 2.1 Who am I: the first protected call
+
+**What and why.** Phase 1 only called the public health endpoint. Everything else in order-service needs an
+**access token**. This step shows what calling a protected endpoint takes: a **model** (the shape of the JSON), an
+**API service** (one method per endpoint), a **token on the request** (an interceptor), and a page that shows
+**loading, error or data**. The endpoint is `GET /api/v1/me`: "who does order-service think I am?" (user, issuer,
+roles, scopes, regions).
+
+**Where the token comes from (until step 3).** Real sign-in with Entra comes in step 3. Until then you **paste an
+access token** from Postman into the Who am I page. That's a development shortcut, and it's built so a production
+build doesn't even contain it.
+
+**How the files were created**
+
+```bash
+npx ng generate interface core/me/me model        # me.model.ts
+npx ng generate service core/me/me-api            # me-api.ts + spec
+npx ng generate service core/auth/dev-token       # dev-token.ts + spec
+npx ng generate interceptor core/auth/dev-token   # dev-token-interceptor.ts + spec
+```
+
+**Files**
+
+| File | Change | What to look at |
+|---|---|---|
+| `src/app/core/me/me.model.ts` | new (CLI) | `interface Me { user; issuer; roles: string[]; ... }` matching order-service's `MeResponse` record; `type Region = 'EU' \| 'US' \| 'APAC'` (a union of literals) |
+| `src/app/core/me/me-api.ts` | new (CLI) | `get(): Observable<Me>` = `http.get<Me>(`${apiBaseUrl}/me`)`. No state, no subscribe: the caller decides |
+| `src/app/core/auth/dev-token.ts` | new (CLI) | **Development only.** Holds the pasted token in a signal and `sessionStorage`; `computed()` derives who it's for and when it expires by reading the JWT payload (base64url, not encrypted, signature not checked); never logs the token |
+| `src/app/core/auth/dev-token-interceptor.ts` | new (CLI) | Adds `Authorization: Bearer ...` with `req.clone({ setHeaders })`, **only** for URLs starting with `/api/v1` (never the health check, never another site) |
+| `src/app/app.config.ts` | changed | The interceptor list is built from `environment.production`: the dev-token interceptor is only in development builds |
+| `src/app/features/me/me.ts` | changed | Injects `MeApi` and `DevToken`; three signals `me`, `loading`, `error`; `subscribe({ next, error })`; turns 401/403/0 into sentences |
+| `src/app/features/me/me.html` | changed | Token box with a **template reference variable** (`#tokenInput`); `@if (x(); as x)`; `@for ... @empty`; the `date` pipe; `role="alert"` on the error |
+| `src/app/features/me/me.scss` | changed | Card, table and pill styles |
+| `src/testing/fake-jwt.ts` | new | Builds an unsigned JWT-shaped string for tests |
+| `*.spec.ts` (4 files) | new / changed | Token decoding and storage; the interceptor only adds the header to API calls; `MeApi` URL; the page: asks for a token, shows the answer, explains 401, says "no regions yet" |
+
+**Try it**
+
+1. order-service running with Entra trusted: `SPRING_PROFILES_ACTIVE=entra ./start.sh --skip-tests`.
+2. In Postman, in the order-service collection's Entra folder for a user (e.g. Penn): **Authorization** →
+   **Get New Access Token** → sign in → **Use Token**, then copy the token value (the long `eyJ...` string).
+3. `npm start` (already running is fine; no restart needed), open **Who am I**, paste the token, **Use token**.
+4. `npm test` / `npm run test:ci`: 42 specs, 0 failures.
+
+**What you should see**
+
+- "Using a pasted token for **penn@...**, expires 14:32", then the table: your `entra:<oid>` user, issuer `entra`,
+  roles (`WRITER` for Penn), scopes (`orders.read, orders.write`), regions.
+- **Regions** shows the regions an admin granted. If it says "none yet", the order list (2.2) will be empty and
+  creating will be refused. To grant them, as Ada in Postman:
+  `PUT /api/v1/admin/region-grants/entra:<oid>` with body `{"regions":["EU"]}` (Penn) or `["US"]` (Paige). Use the
+  `user` value shown here (that's why it's in `<code>`).
+- Console:
+  ```
+  [orders-ui] ... INFO  auth       Dev token set for penn@..., expires 14:32:10
+  [orders-ui] ... DEBUG http       GET /api/v1/me ...
+  [orders-ui] ... INFO  http       GET /api/v1/me -> 200 (41 ms)
+  [orders-ui] ... INFO  me         Signed in as entra:3f2a... (entra), roles WRITER
+  ```
+- Network → `me` → **Headers**: `Authorization: Bearer eyJ...` on the request. The health call has no such header.
+- **Reload** the page: the token is still there (sessionStorage). Close the tab and open a new one: gone.
+- Wait until it expires (about an hour), click **Reload**: a red 401 message and "(expired: paste a new one)".
+- order-service's log shows the call with your user and `client=` the Postman client ID (the token was issued to
+  Postman; step 3 gives the UI its own client).
+
+**Follow one call through the code: the `[me-flow N]` comments.** From 2.1 on, the code is commented so you can
+read it on its own. Every place a "Who am I" call passes through is marked `[me-flow 1]` … `[me-flow 8]`, across
+files. In VS Code press **Cmd + Shift + F**, search `[me-flow`, and read the hits in number order:
+
+| # | Where | What happens |
+|---|---|---|
+| 1 | `features/me/me.html` | The click on **Use token** calls `useToken(tokenInput.value)` |
+| 2 | `features/me/me.ts` | `useToken()` stores the token, then calls `load()` |
+| 3 | `core/auth/dev-token.ts` | `set()` puts the token in the signal and in sessionStorage |
+| 4 | `core/auth/dev-token.ts`, `me.html` | `info` (a `computed`) decodes the JWT payload; the page shows who and until when |
+| 5 | `features/me/me.ts`, `core/me/me-api.ts` | `load()` gets the request from `MeApi.get()` (lazy) and `subscribe()`s, which sends it |
+| 6 | `app.config.ts`, `core/auth/dev-token-interceptor.ts` | The interceptor chain: logging, then the dev-token interceptor reads `token()` and adds `Authorization: Bearer` |
+| 7 | `proxy.conf.json` (JSON has no comments) | The dev server forwards `/api/v1/me` to `:8080`; order-service verifies the token |
+| 8 | `features/me/me.ts`, `me.html` | `next` or `error` sets the signals; the template shows the table or the message |
+
+Later steps use the same idea with their own marker (for example `[list-flow N]` for the order list), and every
+file starts with a comment saying what it does, who uses it, and what it leaves to others.
+
+**How it runs**
+
+You click **Use token** → `useToken(tokenInput.value)` → `DevToken.set(...)` stores it (the `info` computed signal
+now shows who and when) → `load()` sets `loading` → `meApi.get()` builds the request → `subscribe` sends it →
+`loggingInterceptor` logs, `devTokenInterceptor` adds the header → the proxy forwards it to :8080 → order-service
+checks the token's signature, issuer, audience and expiry, then answers → `next` sets `me` and clears `loading`
+(or `error` sets a message) → the template shows the table (or the message).
+
+**How to explain it in an interview**
+
+- **Models are compile-time only.** `http.get<Me>()` tells TypeScript the shape; nothing checks the JSON at
+  runtime. Keep models in sync with the backend by hand, or generate them from the OpenAPI spec
+  (`openapi-generator`, `ng-openapi-gen`).
+- **API services stay thin:** one method per endpoint, typed, returning an Observable; no subscribing. Pages (or a
+  state service) subscribe and keep state. That makes the API easy to fake in tests.
+- **Loading / error / data** as three signals, and the template shows exactly one. The `async` pipe or `toSignal`
+  are alternatives; `httpResource` (Angular 19.2+) bundles all three.
+- **A JWT is readable by anyone who holds it:** three base64url parts, the middle one the claims. The browser
+  doesn't verify the signature; the API does (issuer's public keys). So never log tokens or put them in URLs.
+- **Where an SPA keeps tokens:** memory (safest, lost on reload), `sessionStorage` (per tab), `localStorage`
+  (shared, long-lived: most exposed to XSS). MSAL lets you choose; a **BFF** keeps tokens on the server and gives
+  the browser only an HttpOnly session cookie.
+- **Only send the token where it belongs:** an allow-list of API URLs in the interceptor (MSAL calls it the
+  `protectedResourceMap`). Never attach it to every request.
+- **Template reference variables** (`#tokenInput`) name an element so the template can pass it to a method.
+  Reactive Forms (2.3) are the structured way to handle input.
+
+**Exercise**
+
+1. Paste a token, then in `dev-token-interceptor.ts` comment out the `return next(req.clone(...))` line and add
+   `return next(req);`: **Reload** gives 401 (no token sent). Undo.
+2. Decode your token in the browser console (never paste real tokens into websites):
+   `JSON.parse(atob(sessionStorage.getItem('orders-ui.dev-token').split('.')[1].replace(/-/g,'+').replace(/_/g,'/')))`.
+   Find `scp`, `roles`, `oid`, `exp`, `azp`. Compare `oid` with the `user` value on the page.
+3. Run `npx ng serve --configuration production`, open Who am I, paste the token: the call goes out **without** a
+   token (401), because the production build has no dev-token interceptor. Back to `npm start`.
+
+**Commit**
+
+```bash
+git add -A && git commit -m "2.1 who am I, me api and dev token"
+```
+
+---
+
+## 2.2 The order list: models, query parameters, paging and `switchMap`
+
+**What and why.** The Orders page now shows real orders from order-service: newest first, 10 per page, with a
+status filter. Phase 5's rules are visible without any code in the UI: you only get orders in **your granted
+regions**, and **Readers see masked customer names** (`J*** S***`). The main thing to learn here is the pattern for
+loading data that depends on user choices: **signals → `computed` → `toObservable` → `switchMap` → `toSignal`**.
+
+**How the files were created**
+
+```bash
+npx ng generate interface core/orders/order model   # order.model.ts
+npx ng generate service core/orders/order-api       # order-api.ts + spec
+```
+
+The page (`features/orders/order-list/`) exists since 1.2; its placeholder is replaced.
+
+**Files**
+
+| File | Change | What to look at |
+|---|---|---|
+| `src/app/core/orders/order.model.ts` | new (CLI) | `Order` (matches `OrderResponse`), generic `Page<T>` (zero-based `page`), `OrderQuery`; `ORDER_STATUSES ... as const` and `type OrderStatus = (typeof ORDER_STATUSES)[number]` (one list feeds both the type and the dropdown); `Region` moved here |
+| `src/app/core/me/me.model.ts` | changed | Imports `Region` from the orders model |
+| `src/app/core/orders/order-api.ts` | new (CLI) | `list(query)`: `HttpParams` (immutable: `set()` returns a new one) for `page`, `size`, `sort=id,desc`, and `status` only when set |
+| `src/app/features/orders/order-list/order-list.ts` | replaced | Signals `status`, `pageIndex`, `reloadCount` → `computed` query → `toObservable` → `switchMap` to `orderApi.list()` with `map` / `catchError` / `startWith` → `toSignal` as `state()`. The 1.3 lifecycle log lines are gone (the router already logs each page since 1.5) |
+| `.../order-list.html` | replaced | Status `<select>` with `#statusSelect` and `(change)`; one `@if (state(); as s)` choosing loading / error / empty / table; `@for ... track order.id`; pipes `number: '1.2-2'` and `date: 'short'`; `[class]` per status; pager with `[disabled]` |
+| `.../order-list.scss` | replaced | Table, a colour per status, pager |
+| `src/testing/test-orders.ts` | new | `testOrder({...overrides})` and `testPage(items, page, size, total)` builders for tests |
+| `order-api.spec.ts`, `order-list.spec.ts` | new / replaced | URL and parameters; rows and formatting; filter resets to page 0; Next / Previous; a running request is **cancelled** by a new one; empty and 401 states |
+
+**Follow one load through the code: `[list-flow N]`** (Cmd + Shift + F, search `[list-flow`)
+
+| # | Where | What happens |
+|---|---|---|
+| 1 | `order-list.html`, `order-list.ts` | You pick a status, click Next/Previous or Reload; a method changes a signal |
+| 2 | `order-list.ts` (`query`) | `computed()` builds a new `OrderQuery` from the signals |
+| 3 | `order-list.ts` (`state`) | `toObservable(query)` emits it; `switchMap` starts a request and cancels any older one still running |
+| 4 | `order-api.ts` (`list`) | `HttpParams` + `http.get` → `GET /api/v1/orders?page=0&size=10&sort=id,desc[&status=...]`; the interceptors add logging and the token (as in `[me-flow 6]`) |
+| 5 | `order-list.ts` (`map` / `catchError`) | The answer becomes a `{ loading, page, error }` state object; `startWith` emitted "loading" first |
+| 6 | `order-list.html` | The template reads `state()` and shows loading, the message, "no orders" or the table |
+
+**Try it**
+
+1. order-service running (`entra` profile); a token pasted on **Who am I** for a user **with region grants**
+   (2.1: Penn with `EU`, Paige with `US`).
+2. If there are no orders yet, create a couple in Postman (`POST /api/v1/orders` as Penn with `"region": "EU"`),
+   or wait for 2.3's form.
+3. Open **Orders**. `npm test`: 49 specs, 0 failures.
+
+**What you should see**
+
+- A table, newest order first; amounts with 2 decimals; dates in your time zone; a coloured status pill.
+- Pick a status: the list reloads from page 1, and the URL of the request (Network tab) has `&status=SHIPPED`.
+- As **Paige (Reader)**: customer names are masked (`J*** S***`). As **Penn (Writer)**: full names. Same page,
+  same code: order-service decides.
+- A user with no grants: "No orders to show… check Who am I".
+- No token or an expired one: the red 401 message with a link to Who am I.
+- Click **Reload** several times quickly with DevTools → Network open (throttle to "Slow 4G" to see it): the older
+  `orders?...` requests show as **(canceled)**; only the last one finishes. That's `switchMap`.
+- Console:
+  ```
+  [orders-ui] ... INFO  router     Navigated to /orders (Orders)
+  [orders-ui] ... DEBUG orders     Loading page 1, status all
+  [orders-ui] ... INFO  http       GET /api/v1/orders?page=0&size=10&sort=id,desc -> 200 (37 ms)
+  [orders-ui] ... INFO  orders     Showing 10 of 23 orders
+  ```
+
+**How it runs**
+
+The page is created → `toSignal` subscribes to `toObservable(query)`, which emits the first query (page 0, all) →
+`switchMap` calls `orderApi.list(q)`; `startWith` puts `{ loading: true }` into `state` → the request goes through
+the interceptors (token added) and the proxy → order-service filters by your regions and masks names if you're a
+Reader → `map` turns the page into `{ loading: false, page }` → the template shows the table. You click **Next** →
+`pageIndex.update(n => n + 1)` → `query` recomputes → `toObservable` emits → `switchMap` unsubscribes from the
+previous request (if still running: cancelled) and starts the new one. When you leave the page, `toSignal`
+unsubscribes, so nothing keeps running.
+
+**How to explain it in an interview**
+
+- **`switchMap` for "latest wins":** filter, search box (often with `debounceTime(300)` and
+  `distinctUntilChanged()` before it), paging. It cancels the previous inner Observable, which for `HttpClient`
+  aborts the request. Compare: `mergeMap` (run all in parallel, answers in any order), `concatMap` (one after
+  another, keeps order: e.g. saves), `exhaustMap` (ignore new triggers while one runs: e.g. a submit button).
+- **`catchError` inside `switchMap`, not after it:** an error completes an Observable. Caught inside, only that one
+  request fails and the outer stream keeps listening for the next query. Caught outside, the first error would
+  stop the page from ever loading again.
+- **Signals ↔ RxJS bridge** (`@angular/core/rxjs-interop`): `toObservable(signal)` and `toSignal(observable$)`.
+  `toSignal` subscribes immediately and unsubscribes when the component is destroyed: no manual clean-up.
+  Signals hold state; RxJS handles events over time and cancellation.
+- **One state object** (`{ loading, page, error }`) instead of three separate flags makes impossible
+  combinations (loading and an error at the same time) harder. `httpResource` / `rxResource` (Angular 19+) give you
+  this shape built in.
+- **Server-side paging:** send `page` and `size`, show `totalElements` / `totalPages` from the answer; the browser
+  never loads everything. Spring pages are zero-based; the UI shows "Page 1".
+- **`HttpParams`** encodes values and is immutable: `params = params.set(...)`.
+- **Pipes for display:** `number: '1.2-2'`, `date: 'short'`, `currency: 'EUR'`, `percent`. They run only when their
+  input changes (pure). Format in the template; keep the model as raw numbers and ISO strings.
+- **`as const` and `typeof X[number]`:** derive a union type from a constant array, so the dropdown values and the
+  type can't drift apart.
+- **The UI doesn't enforce data rules:** regions and masking are applied by order-service. A UI that filtered or
+  masked by itself would still have sent the data to the browser.
+- *Older style:* `orders$ = this.route.queryParams.pipe(switchMap(...))` with `orders$ | async` in the template,
+  and `*ngFor` / `*ngIf ... else loading`.
+
+**Exercise**
+
+1. In `order-list.ts` replace `switchMap` with `mergeMap` (add it to the import), throttle the network, click
+   Reload several times: all requests finish now, and the table may end up showing an older answer. Change it back.
+2. Move the `catchError(...)` line from inside `this.orderApi.list(q).pipe(...)` to after `switchMap(...)` in the
+   outer pipe. Stop order-service, click Reload (error), start it again, click Reload: nothing happens any more,
+   because the stream ended with the first error. Change it back.
+3. Change `PAGE_SIZE` to 3 and page through your orders: `Page 1 of N` and the request's `size=3`.
+
+**Commit**
+
+```bash
+git add -A && git commit -m "2.2 order list with filter and paging"
 ```
