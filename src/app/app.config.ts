@@ -1,16 +1,35 @@
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { TitleStrategy, provideRouter } from '@angular/router';
 
 import { environment } from '../environments/environment';
 import { routes } from './app.routes';
+import { devTokenInterceptor } from './core/auth/dev-token-interceptor';
 import { loggingInterceptor } from './core/http/logging-interceptor';
 import { LOG_LEVEL } from './core/logging/logger';
 import { AppTitleStrategy } from './core/routing/app-title-strategy';
 
 /**
+ * [me-flow 6] The HTTP interceptor chain. Every HttpClient request passes through these IN THIS ORDER on the way
+ * out, and the response comes back through them in REVERSE order:
+ *
+ *   request:   loggingInterceptor → devTokenInterceptor → browser sends it → proxy → order-service
+ *   response:  order-service → proxy → devTokenInterceptor → loggingInterceptor → the subscriber (e.g. me.ts)
+ *
+ * loggingInterceptor is first so its timing covers the whole chain; it never reads headers, so it can't log the
+ * token that devTokenInterceptor adds after it.
+ *
+ * The dev-token interceptor is only included in development builds (ng serve). environment.production is a
+ * build-time constant, so a production build doesn't even contain it. Step 3 replaces it with MSAL's interceptor.
+ */
+const interceptors: HttpInterceptorFn[] = environment.production
+  ? [loggingInterceptor]
+  : [loggingInterceptor, devTokenInterceptor];
+
+/**
  * Application-wide providers: the root injector's configuration (what used to be AppModule's `providers`).
- * Services marked `providedIn: 'root'` (like Logger) don't need to be listed; values without a class do.
+ * Services marked `providedIn: 'root'` (Logger, MeApi, DevToken...) don't need to be listed; values without a
+ * class, framework features and replacements do.
  */
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -18,9 +37,8 @@ export const appConfig: ApplicationConfig = {
     provideRouter(routes),
     // Replace the router's default TitleStrategy with ours: tab titles "<page> | Orders UI" + a log line per page.
     { provide: TitleStrategy, useClass: AppTitleStrategy },
-    // Every HttpClient call passes through these interceptors, in this order (and back in reverse order).
-    // Step 2 adds an error interceptor to this list, step 3 the one that attaches the sign-in token.
-    provideHttpClient(withInterceptors([loggingInterceptor])),
+    // HttpClient for the whole app, with the interceptor chain above.
+    provideHttpClient(withInterceptors(interceptors)),
     // The level comes from the environment file: 'debug' for ng serve, 'info' for a production build.
     { provide: LOG_LEVEL, useValue: environment.logLevel },
   ],
