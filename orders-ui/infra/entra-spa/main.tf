@@ -41,7 +41,8 @@ resource "azuread_application" "orders_ui" {
   # a client secret (a browser can't keep one). Only SPA redirect URIs get the CORS-enabled token endpoint that
   # makes this possible. (The Postman client uses the mobile/desktop platform instead.)
   single_page_application {
-    redirect_uris = [var.redirect_uri]
+    # Sign-in comes back to redirect_uri (the /redirect bridge); sign-out to post_logout_redirect_uri (/login, step 3.4).
+    redirect_uris = [var.redirect_uri, var.post_logout_redirect_uri]
   }
 
   # Delegated permissions on the platform API: "this app may call the API as the signed-in user".

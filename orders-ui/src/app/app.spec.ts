@@ -2,10 +2,13 @@ import { Location } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
+import { of } from 'rxjs';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { App } from './app';
 import { routes } from './app.routes';
+import { Auth } from './core/auth/auth';
 import { Logger } from './core/logging/logger';
 
 describe('App', () => {
@@ -13,7 +16,17 @@ describe('App', () => {
     await TestBed.configureTestingModule({
       imports: [App],
       // the real route table; HttpClient answered by HttpTestingController (App checks health on start)
-      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter(routes),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        // Step 3.4: the guarded pages need a signed-in user. A fake Auth ("configured", always signed in) stands in
+        // for MSAL; signed-in-guard.spec.ts tests the guard itself.
+        {
+          provide: Auth,
+          useValue: { configured: true, account: signal(null), start: () => undefined, isSignedIn: () => of(true) },
+        },
+      ],
     }).compileComponents();
   });
 

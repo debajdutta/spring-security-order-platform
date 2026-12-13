@@ -71,7 +71,7 @@ order-service: checks aud, then scope AND role
 | Resource | Name / value | Why |
 |---|---|---|
 | App registration | `ssop-orders-ui` (`<name_prefix>-orders-ui`), single tenant, you as owner | The UI's client ID; order-service logs it as `client=...` |
-| Platform | **Single-page application**, redirect URI `http://localhost:4200/redirect` (MSAL Browser v5's redirect bridge page; `/` until step 3.2) | The browser redeems the code itself with PKCE and no secret; only SPA redirect URIs get the CORS-enabled token endpoint for that |
+| Platform | **Single-page application**, redirect URIs `http://localhost:4200/redirect` (MSAL Browser v5's redirect bridge page; `/` until step 3.2) and `http://localhost:4200/login` (where sign-out lands, step 3.4) | The browser redeems the code itself with PKCE and no secret; only SPA redirect URIs get the CORS-enabled token endpoint for that |
 | API permissions (delegated) | `Orders.Read`, `Orders.Write` on `ssop-order-service-api`; Microsoft Graph `openid`, `profile`, `offline_access` | Same set as the Postman client; `offline_access` lets MSAL renew tokens silently |
 | Service principal | for `ssop-orders-ui` (Enterprise applications) | Needed for consent and sign-in |
 | Admin consent | 2 delegated grants (API scopes; OpenID scopes) | "Granted for <tenant>": no consent prompt |
@@ -128,7 +128,8 @@ terraform output        # orders_ui_client_id, authority, api_scopes
 ## Verify
 
 - Entra admin center → **App registrations** → **ssop-orders-ui**:
-  - **Authentication**: platform *Single-page application*, redirect URI `http://localhost:4200/redirect`.
+  - **Authentication**: platform *Single-page application*, redirect URIs `http://localhost:4200/redirect` and
+    `http://localhost:4200/login`.
   - **API permissions**: `Orders.Read`, `Orders.Write` (ssop-order-service-api), `openid`, `profile`,
     `offline_access` (Microsoft Graph), each with a green check **Granted for <your tenant>**.
 - **Enterprise applications** → **ssop-orders-ui** exists.

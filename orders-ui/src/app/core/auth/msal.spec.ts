@@ -20,7 +20,7 @@ import {
 } from '@azure/msal-browser';
 import { of } from 'rxjs';
 import { EntraConfig } from './entra-config';
-import { createGuardConfig, createInterceptorConfig } from './msal';
+import { createInterceptorConfig } from './msal';
 
 const config: EntraConfig = {
   tenantId: 'tenant',
@@ -32,13 +32,6 @@ const config: EntraConfig = {
 };
 
 describe('MSAL settings', () => {
-  it('guard: sign in with a redirect, asking for the order-service scopes', () => {
-    const guard = createGuardConfig(config);
-    expect(guard.interactionType).toBe(InteractionType.Redirect);
-    expect(guard.authRequest).toEqual({ scopes: config.apiScopes });
-    expect(guard.loginFailedRoute).toBe('/login');
-  });
-
   it('interceptor: only /api/v1/* gets the order-service scopes, with strict matching', () => {
     const interceptor = createInterceptorConfig(config);
     expect([...interceptor.protectedResourceMap.entries()]).toEqual([

@@ -113,8 +113,9 @@ app and the tests, then commit.
 | 3.1 | The app's own Entra registration (Terraform, `infra/entra-spa`) | SPA platform, PKCE, delegated scopes, admin consent, two teams' Terraform | ✅ |
 | 3.2 | MSAL Angular and a `/login` page (Sign in with Microsoft) | Runtime config, MSAL providers, redirect flow + redirect bridge, ID vs access token | ✅ |
 | 3.3 | Guard the pages, MSAL's token interceptor; the complete sign-in → API flow | Functional guards, class interceptors via `withInterceptorsFromDi`, protected resource map | ✅ |
-| 3.4 | Remove the pasted-token pieces; tests | | next |
+| 3.4 | Login page first, sign-out lands on `/login`; remove the pasted-token pieces; tests | Guards returning a `UrlTree`, `withComponentInputBinding`, open-redirect check, post-logout redirect, deleting code safely | ✅ |
 | 3b (optional) | Also sign in with the platform's own auth-server (a choice on `/login`) | A generic OIDC client, two issuers | |
+| 3.5 | Security review of the client | Open redirects (parse, don't string-match), secrets in logs, dev-only tools, production checklist | next |
 | 4 | Tests for steps 2 and 3 | Testing components, forms, guards | |
 | 5 | Demo with Penn, Paige and Noah | | |
 
@@ -1699,39 +1700,44 @@ Now:
 
 Without `public/entra.json` everything behaves as in step 2 (no guard check, pasted token).
 
-### The complete flow: from "open Orders" to the table on screen
+### The complete flow: from "open Orders" to the table on screen, and sign-out
 
-Search the code for `[login-flow` (3.2) and `[api-flow` (3.3); `[list-flow` (2.2) and `[error-flow` (2.4) are the
-parts you already know.
+Kept up to date with the code (last change: step 3.4: login page first, the dev token is gone, sign-out lands on
+`/login`).
+Search the code for `[login-flow` (3.2) and `[api-flow` (3.3); `[list-flow` (2.2), `[error-flow` (2.4) and
+`[me-flow` are the parts you already know.
 
 ```
  Browser (orders-ui)                         Entra ID                          order-service (:8080)
  ─────────────────────────────────────────   ───────────────────────────────   ─────────────────────────────
 
  0  start-up        main.ts fetches /entra.json → createAppConfig(entra) → MSAL providers   [login-flow 1, 2]
+                    (no entra.json → no MSAL; every protected page → /login "not configured")
                     App.ngOnInit → Auth.start() → handleRedirectObservable()                [login-flow 5]
 
- 1  open /orders    router → signedInGuard → MsalGuard.canActivate                          [api-flow 1, 2]
+ 1  open /orders    router → signedInGuard → Auth.isSignedIn(): waits for MSAL to start      [api-flow 1, 2]
                     MSAL cache has an account?  yes → go to step 5
-                                                no  → loginRedirect(scopes Orders.Read/Write), back to /orders later
+                                                no  → /login?returnUrl=/orders  ("Sign in to continue to /orders")
+                    click "Sign in with Microsoft" → Auth.signIn('/orders') → loginRedirect(scopes,
+                    redirectStartPage = http://localhost:4200/orders, checked by safeReturnUrl)
 
  2  sign in         browser → /authorize?client_id=<SPA>&code_challenge=…&scope=api://…/Orders.Read …
                                              user signs in (password, MFA,
                                              Conditional Access)
                                              ← 302 to /redirect?code=…
 
- 3  bridge          /redirect → broadcastResponseToMainFrame() → back to /orders            [login-flow 4]
+ 3  bridge          /redirect → broadcastResponseToMainFrame() → back to /orders (redirectStartPage) [login-flow 4]
 
  4  tokens          handleRedirectObservable(): POST /token  code + code_verifier (CORS, no secret)
                                              checks verifier vs challenge
                                              ← ID token, access token, refresh token
                     MSAL validates the ID token, caches all three in sessionStorage;
-                    guard sees the account → true                                           [login-flow 5]
+                    guard runs again for /orders, sees the account → true                   [login-flow 5]
 
  5  page loads      OrderList: signals → switchMap → OrderApi.list() → HttpClient.get('/api/v1/orders?…') [list-flow]
 
- 6  interceptors    errorInterceptor → loggingInterceptor → devTokenInterceptor (steps aside)
-                    → MsalInterceptor: '/api/v1/*' in protectedResourceMap? yes →
+ 6  interceptors    errorInterceptor → loggingInterceptor (functional, app.config.ts)
+                    → MsalInterceptor (class, via withInterceptorsFromDi): '/api/v1/*' in protectedResourceMap? yes →
                       acquireTokenSilent: cached token still valid? use it;
                       expired? POST /token grant_type=refresh_token (new access + refresh token);
                       refresh token expired too? hidden iframe via /redirect, else full sign-in
@@ -1752,6 +1758,14 @@ parts you already know.
                                                                             ← 200 Page<Order> (or Problem Details)
 
  9  back            errorInterceptor (errors → ApiError, banner for 0/5xx) → OrderList signals → table  [error-flow]
+                    (401 → message with a link to Sign in; 403 → the page explains scope/role/region)
+
+10  sign out        /login (or header name → /login) → Auth.signOut() → MSAL clears its cache
+                    → /oauth2/v2.0/logout?post_logout_redirect_uri=…/login&logout_hint=…
+                                             ends the Entra session (no account picker:
+                                             logout_hint names the account)
+                                             ← 302 to /login
+                    /login has no guard → "Sign in with Microsoft"; any protected page → back to step 1
 ```
 
 Things to notice:
@@ -1832,6 +1846,124 @@ git push
 
 ---
 
+## 3.4 Login page first, sign-out lands on `/login`, and the pasted token goes
+
+**What and why.**
+
+0. **Login page first.** In 3.3 the guard (MsalGuard) went straight to Microsoft, so you never saw our `/login`
+   page. Now the guard sends you to **`/login?returnUrl=/orders`**: "Sign in to continue to /orders" and the
+   **Sign in with Microsoft** button; after signing in you land back on `/orders`. Needed anyway for step 3b, where
+   `/login` offers a second way to sign in (the platform's auth-server): the guard can't know which one you want.
+1. **Sign-out.** In 3.3, signing out ended at `/redirect`, which sent you back into the app (e.g. `/orders`); the
+   guard saw nobody signed in and started a new sign-in at once ("Pick an account"). Now Entra sends you to
+   **`/login`** after sign-out: no guard there, so you stay signed out and see "Sign in with Microsoft".
+2. **The step-2 dev token is removed** (`DevToken`, `devTokenInterceptor`, the paste box on Who am I). The token
+   now only comes from the Microsoft sign-in. Without `public/entra.json`, protected pages send you to `/login`,
+   which explains how to set sign-in up.
+
+**Terraform** (your SPA registration only): a second SPA redirect URI.
+
+| Change | Why |
+|---|---|
+| `variables.tf`: `post_logout_redirect_uri` (default `http://localhost:4200/login`) | Where Entra sends the browser after sign-out |
+| `main.tf`: `redirect_uris = [var.redirect_uri, var.post_logout_redirect_uri]` | Entra only redirects to registered URIs |
+| `outputs.tf`: `postLogoutRedirectUri = var.post_logout_redirect_uri` in `entra.json` | MSAL sends it as `post_logout_redirect_uri` |
+
+`/redirect` stays: sign-in and silent renewal still need the redirect bridge. Sign-out with `logoutRedirect`
+doesn't (MSAL's docs: the bridge is optional for it).
+
+**How sign-out flows now** (also step 10 of the complete flow in 3.3, which is updated for 3.4)
+
+```
+Sign out (on /login, or the header name → /login → Sign out)
+  → Auth.signOut() → MSAL clears its cache for the account
+  → browser → login.microsoftonline.com/<tenant>/oauth2/v2.0/logout
+        ?post_logout_redirect_uri=http://localhost:4200/login&logout_hint=…   (hint from the ID token: no picker)
+  → Entra ends the session (cookies) → 302 to /login
+  → app starts, Auth.start(): no account in the cache → "Sign in with Microsoft"
+```
+
+### Files
+
+| File | Change | What to look at |
+|---|---|---|
+| `infra/entra-spa/variables.tf`, `main.tf`, `outputs.tf`, `terraform.tfvars.example`, `README.md` | changed | The second redirect URI |
+| `src/app/core/auth/dev-token.ts`, `dev-token.spec.ts`, `dev-token-interceptor.ts`, `dev-token-interceptor.spec.ts` | **deleted** (`git rm`) | |
+| `src/app/app.config.ts` | changed | Chain is `[errorInterceptor, loggingInterceptor]` + MSAL's via `withInterceptorsFromDi()` |
+| `src/app/core/auth/signed-in-guard.ts` | changed | No more `MsalGuard`: `Auth.isSignedIn()` → `true`, or a **`UrlTree`** `/login?returnUrl=<page>`; not configured → `/login` |
+| `src/app/core/auth/auth.ts` | changed | `isSignedIn()`: waits for `handleRedirectObservable()` (MSAL started, redirect handled), then checks the cache. `signIn(returnUrl)`: MSAL's `redirectStartPage` |
+| `src/app/core/auth/return-url.ts` | new | `safeReturnUrl()`: only paths inside the app (`/…`, not `//…` or `/\…`), else `/orders`: stops `/login` becoming an **open redirect** (step 3.5's review hardens this check) |
+| `src/app/core/auth/msal.ts` | changed | `MsalGuard` and `MSAL_GUARD_CONFIG` removed |
+| `src/app/app.config.ts` | changed | `provideRouter(routes, withComponentInputBinding())`: `?returnUrl=` arrives in `Login`'s `returnUrl` input |
+| `src/app/features/login/*` | changed | `returnUrl = input<string>()`; "Sign in to continue to …"; passes it to `signIn()` |
+| `src/app/features/me/*` | changed | The "see Sign in" text became a link to the account page (`/login`) |
+| `src/app/features/me/*` | changed | No paste box, no `DevToken`; loads on open; Reload; 401 → "sign in again"; `[me-flow 1–6]` renumbered; link to the account page |
+| `src/app/core/auth/auth.ts`, `entra-config.ts` | changed | Comments; "not configured" is now a WARN with what to do |
+| `order-list.html` | changed | The 401 link goes to **Sign in** instead of Who am I |
+| `login.html`, `header.html`, `me-api.ts`, `order-api.ts`, `error-interceptor.ts`, `fake-jwt.ts` | changed | Comments and text that mentioned the dev token |
+| `app.spec.ts`, `app-title-strategy.spec.ts` | changed | The real routes are guarded now: a fake `Auth` (always signed in) lets the router through |
+| `signed-in-guard.spec.ts`, `auth.spec.ts`, `login.spec.ts`, `return-url.spec.ts`, `me.spec.ts`, `msal.spec.ts` | changed/new | Guard: signed in / `/login?returnUrl=…` / not configured; `isSignedIn()`; `signIn(returnUrl)` incl. an evil URL; login page with and without `returnUrl`; open-redirect cases; Who am I without a paste box. **101 tests** |
+
+### Try it
+
+```bash
+cd ~/Coding/SpringBoot/ssop-angular-spa/orders-ui
+git rm src/app/core/auth/dev-token.ts src/app/core/auth/dev-token.spec.ts \
+       src/app/core/auth/dev-token-interceptor.ts src/app/core/auth/dev-token-interceptor.spec.ts
+
+cd infra/entra-spa
+terraform plan -out spa.tfplan
+#   expect: 1 to add, 1 to change, 1 to destroy
+#   ~ azuread_application.orders_ui   redirect_uris: + "http://localhost:4200/login"   (…/redirect stays)
+#   -/+ local_file.angular_config     content: postLogoutRedirectUri → …/login
+#   anything else → stop and check
+terraform apply spa.tfplan && terraform plan     # No changes.
+cd ../..
+npm run test:ci                                  # TOTAL: 101 SUCCESS
+npm start                                        # restart (entra.json changed)
+```
+
+1. New private window → <http://localhost:4200/orders/new> → you land on **/login?returnUrl=%2Forders%2Fnew**:
+   "Sign in to continue to /orders/new" → **Sign in with Microsoft** → after signing in you're on **New order**.
+   Try <http://localhost:4200/login?returnUrl=https://example.com> → after signing in you land on **/orders**,
+   not example.com (the open-redirect check).
+2. Open **Who am I**: no paste box; your `entra:<oid>`, roles, scopes, regions; the "account page" link opens
+   `/login` with the token claims.
+3. Click your name (header) → **Sign out**. DevTools → Network (Preserve log) → the `logout` request has
+   `post_logout_redirect_uri=…/login` and `logout_hint=…`. You end on **/login** with "Sign in with Microsoft",
+   and **no** "Pick an account" page.
+4. Open **Orders** → `/login?returnUrl=%2Forders` (the guard), as expected when signed out.
+5. Rename `public/entra.json` for a moment, restart `npm start`, open `/orders` → you land on `/login` with
+   "Sign-in is not configured". Rename it back and restart.
+
+### How to explain it in an interview
+
+- **Post-logout redirect:** a registered URI where the identity provider sends the browser after ending the
+  session; pick a page that doesn't trigger a new sign-in by itself.
+- **`logout_hint`:** taken from the ID token's `login_hint` claim (MSAL requests it), so Entra signs out the right
+  account without asking.
+- **Guards can redirect:** return a `UrlTree` (`router.createUrlTree(['/login'], { queryParams: { returnUrl } })`)
+  instead of `false` plus `router.navigate()`; the router cancels the navigation and starts the new one cleanly.
+- **Login page first vs straight to the identity provider:** straight to Microsoft saves a click (internal tools,
+  one IdP); a login page explains the app, offers several providers (step 3b) and shows errors in our own UI.
+- **returnUrl and open redirects:** a return URL from the query string is user input; allow only in-app paths,
+  or a phishing link through your real sign-in can end on the attacker's site.
+- **`withComponentInputBinding()`:** route and query parameters straight into `input()`s, easy to set in tests
+  (`componentRef.setInput`); older code read `ActivatedRoute.snapshot.queryParamMap`.
+- **Removing scaffolding:** the dev token was a deliberate stepping stone (build the pages before sign-in
+  existed); deleting it with its tests keeps the code honest. `git rm` records the deletion.
+
+**Commit**
+
+```bash
+cd ~/Coding/SpringBoot/ssop-angular-spa
+git add -A && git status --short      # 4 deletions (D), the changes; no public/entra.json, no *.tfstate
+git commit -m "3.4 login page first, sign-out lands on /login, remove the pasted dev token"
+git push
+```
+
+---
+
 ## Manual test checklist (end of step 2)
 
 Run these in order after step 2 (and again after each later step). Each line says what to do and what you should
@@ -1888,6 +2020,6 @@ see. DevTools open on **Console** (Verbose on) and **Network**.
 
 | # | Do | Expect |
 |---|---|---|
-| T19 | `npm run test:ci` | `TOTAL: 74 SUCCESS` (98 after step 3.2, 106 after 3.3) |
+| T19 | `npm run test:ci` | `TOTAL: 74 SUCCESS` (98 after step 3.2, 106 after 3.3, 101 after 3.4) |
 | T20 | `npm run build` | Builds; "Lazy chunk files" lists the four pages |
 | T21 | 2.5's "Try it": a temporary `throw` in `reload()` | Generic banner + `ERROR errors Unexpected error: Boom (test)` with a stack trace; remove the line afterwards |

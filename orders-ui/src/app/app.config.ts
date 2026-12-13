@@ -5,11 +5,10 @@ import {
   withInterceptorsFromDi,
 } from '@angular/common/http';
 import { ApplicationConfig, ErrorHandler, provideBrowserGlobalErrorListeners } from '@angular/core';
-import { TitleStrategy, provideRouter } from '@angular/router';
+import { TitleStrategy, provideRouter, withComponentInputBinding } from '@angular/router';
 
 import { environment } from '../environments/environment';
 import { routes } from './app.routes';
-import { devTokenInterceptor } from './core/auth/dev-token-interceptor';
 import { ENTRA_CONFIG, EntraConfig } from './core/auth/entra-config';
 import { provideMsal } from './core/auth/msal';
 import { AppErrorHandler } from './core/errors/app-error-handler';
@@ -19,32 +18,25 @@ import { LOG_LEVEL } from './core/logging/logger';
 import { AppTitleStrategy } from './core/routing/app-title-strategy';
 
 /**
- * [me-flow 6] The HTTP interceptor chain. Every HttpClient request passes through these IN THIS ORDER on the way
- * out, and the response comes back through them in REVERSE order:
+ * [me-flow 4] [api-flow 4] The HTTP interceptor chain. Every HttpClient request passes through these IN THIS ORDER
+ * on the way out, and the response comes back through them in REVERSE order:
  *
- *   request:   errorInterceptor → loggingInterceptor → devTokenInterceptor → browser sends it → proxy → order-service
- *   response:  order-service → proxy → devTokenInterceptor → loggingInterceptor → errorInterceptor → the subscriber
+ *   request:   errorInterceptor → loggingInterceptor → MsalInterceptor → browser sends it → proxy → order-service
+ *   response:  order-service → proxy → MsalInterceptor → loggingInterceptor → errorInterceptor → the subscriber
  *
  * errorInterceptor is first so it runs LAST on the way back ([error-flow 2]): logging still sees the original
  * HttpErrorResponse with its status, and the page receives the converted ApiError.
- * loggingInterceptor never reads headers, so it can't log the token that devTokenInterceptor adds after it.
+ * loggingInterceptor runs before MsalInterceptor adds the Authorization header, so it can't log the token.
  *
- * The dev-token interceptor is only included in development builds (ng serve). environment.production is a
- * build-time constant, so a production build doesn't even contain it.
- *
- * Step 3.3 ([api-flow 4]): with entra.json, MSAL's interceptor runs LAST (after devTokenInterceptor, which then
- * does nothing) and attaches the access token. It's a class interceptor, so it comes in through
- * withInterceptorsFromDi(); features run in the order they're listed in provideHttpClient(...):
- *
- *   request:   errorInterceptor → loggingInterceptor → devTokenInterceptor → MsalInterceptor → proxy → order-service
+ * MsalInterceptor is a CLASS interceptor (registered by provideMsal() as HTTP_INTERCEPTORS); withInterceptorsFromDi()
+ * below lets HttpClient run it, after the functional interceptors listed here (features run in the order listed).
+ * Step 3.4 removed the step-2 devTokenInterceptor.
  */
-const interceptors: HttpInterceptorFn[] = environment.production
-  ? [errorInterceptor, loggingInterceptor]
-  : [errorInterceptor, loggingInterceptor, devTokenInterceptor];
+const interceptors: HttpInterceptorFn[] = [errorInterceptor, loggingInterceptor];
 
 /**
  * Application-wide providers: the root injector's configuration (what used to be AppModule's `providers`).
- * Services marked `providedIn: 'root'` (Logger, MeApi, DevToken...) don't need to be listed; values without a
+ * Services marked `providedIn: 'root'` (Logger, MeApi, Auth...) don't need to be listed; values without a
  * class, framework features and replacements do.
  *
  * Step 3.2: a function instead of a constant, because the providers depend on entra.json, which main.ts loads
@@ -57,7 +49,9 @@ export function createAppConfig(entra: EntraConfig | null): ApplicationConfig {
       provideBrowserGlobalErrorListeners(),
       // Replace Angular's default ErrorHandler (console.error only) with ours: log + banner (step 2.5).
       { provide: ErrorHandler, useClass: AppErrorHandler },
-      provideRouter(routes),
+      // withComponentInputBinding (Angular 16+): route and query parameters arrive in the page's input()s, e.g.
+      // /login?returnUrl=/orders sets Login's returnUrl input (step 3.4). Older: ActivatedRoute.queryParamMap.
+      provideRouter(routes, withComponentInputBinding()),
       // Replace the router's default TitleStrategy with ours: tab titles "<page> | Orders UI" + a log line per page.
       { provide: TitleStrategy, useClass: AppTitleStrategy },
       // HttpClient for the whole app, with the interceptor chain above. withInterceptorsFromDi() adds class

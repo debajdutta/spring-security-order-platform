@@ -2,9 +2,10 @@ import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MsalBroadcastService, MsalService } from '@azure/msal-angular';
 import { AccountInfo, InteractionStatus } from '@azure/msal-browser';
-import { Observable, filter, map, throwError } from 'rxjs';
+import { Observable, catchError, filter, map, of, throwError } from 'rxjs';
 import { Logger } from '../logging/logger';
 import { ENTRA_CONFIG } from './entra-config';
+import { safeReturnUrl } from './return-url';
 
 /**
  * Step 3.2: the app's own sign-in service. Components use THIS, never MsalService directly:
@@ -13,7 +14,8 @@ import { ENTRA_CONFIG } from './entra-config';
  *  - easy to replace with a fake in tests.
  *
  * Without entra.json, MSAL isn't provided at all: inject(..., { optional: true }) returns null, `configured` is
- * false, and every method does nothing. The app then works with the dev token only, as in step 2.
+ * false, and every method does nothing. The guard then sends every protected page to /login, which explains how
+ * to set up sign-in.
  *
  * Follow a sign-in through the code: search for "[login-flow".
  */
@@ -47,7 +49,10 @@ export class Auth {
    */
   start(): void {
     if (!this.msal || !this.broadcast) {
-      this.logger.info('auth', 'Sign-in not configured (no entra.json): the dev token is used');
+      this.logger.warn(
+        'auth',
+        'Sign-in not configured (no public/entra.json): run Terraform in infra/entra-spa',
+      );
       return;
     }
     const msal = this.msal;
@@ -73,21 +78,49 @@ export class Auth {
   }
 
   /**
+   * [api-flow 2] For the route guard: is someone signed in? Waits until MSAL has started and has finished any
+   * redirect that brought the browser back (handleRedirectObservable does both), THEN looks in the cache. Checking
+   * account() straight away would say "no" for a moment after every page reload.
+   * Emits false when Entra isn't configured or MSAL fails to start.
+   */
+  isSignedIn(): Observable<boolean> {
+    if (!this.msal) {
+      return of(false);
+    }
+    return this.msal.handleRedirectObservable().pipe(
+      map(() => {
+        this.readAccount();
+        return this.accountSignal() !== null;
+      }),
+      catchError(() => of(false)),
+    );
+  }
+
+  /**
    * [login-flow 3] Sends the browser to Microsoft's sign-in page (a full-page redirect, not a popup).
    * Asking for the order-service scopes now means the first access token can be fetched silently later.
    * MSAL adds openid, profile and offline_access itself (ID token + refresh token).
+   *
+   * Step 3.4: returnUrl = the page the guard stopped (from /login?returnUrl=...). MSAL calls it redirectStartPage:
+   * after Entra and the redirect bridge, the browser lands there instead of on /login. Checked by safeReturnUrl()
+   * first, so a crafted link can't send users to another site.
    */
-  signIn(): void {
+  signIn(returnUrl?: string): void {
     if (!this.msal || !this.config) {
       return;
     }
+    const startPage = new URL(safeReturnUrl(returnUrl), window.location.origin).href;
     this.logger.info('auth', 'Redirecting to Microsoft sign-in');
-    this.msal.loginRedirect({ scopes: [...this.config.apiScopes] }).subscribe({
+    this.msal.loginRedirect({ scopes: [...this.config.apiScopes], redirectStartPage: startPage }).subscribe({
       error: (err: unknown) => this.fail('Could not start sign-in', err),
     });
   }
 
-  /** Clears MSAL's cache for this account and signs out at Entra too (a redirect; Entra comes back to /redirect). */
+  /**
+   * Clears MSAL's cache for this account and signs out at Entra too (a redirect). Entra then sends the browser to
+   * postLogoutRedirectUri = /login (step 3.4), a page without a guard, so no new sign-in starts by itself.
+   * MSAL adds a logout_hint from the ID token, so Entra doesn't ask which account to sign out.
+   */
   signOut(): void {
     if (!this.msal) {
       return;
@@ -99,8 +132,8 @@ export class Auth {
   }
 
   /**
-   * An access token for order-service, from MSAL's cache, or silently renewed with the refresh token. Step 3.2 only
-   * DISPLAYS its claims (login page); step 3.3 lets MsalInterceptor attach it to API calls.
+   * An access token for order-service, from MSAL's cache, or silently renewed with the refresh token. Only used to
+   * DISPLAY its claims on /login; API calls get theirs from MsalInterceptor (step 3.3).
    */
   accessToken(): Observable<string> {
     const account = this.accountSignal();

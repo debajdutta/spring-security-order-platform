@@ -1,37 +1,46 @@
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRouteSnapshot, RouterStateSnapshot } from '@angular/router';
-import { MsalGuard } from '@azure/msal-angular';
+import {
+  ActivatedRouteSnapshot,
+  Router,
+  RouterStateSnapshot,
+  UrlTree,
+  provideRouter,
+} from '@angular/router';
 import { Observable, of } from 'rxjs';
 import { Auth } from './auth';
 import { signedInGuard } from './signed-in-guard';
 
-describe('signedInGuard', () => {
+describe('signedInGuard (login page first)', () => {
   const route = {} as ActivatedRouteSnapshot;
-  const state = { url: '/orders' } as RouterStateSnapshot;
+  const state = { url: '/orders/new' } as RouterStateSnapshot;
 
   /** A guard is a function that needs an injection context: TestBed provides one. */
   const run = () => TestBed.runInInjectionContext(() => signedInGuard(route, state));
-
-  it('lets everyone in when Entra is not configured (dev-token mode)', () => {
+  const setup = (auth: object) =>
     TestBed.configureTestingModule({
-      providers: [{ provide: Auth, useValue: { configured: false } }],
+      providers: [provideRouter([]), { provide: Auth, useValue: auth }],
     });
-    expect(run()).toBeTrue();
+  const asUrl = (tree: unknown) => TestBed.inject(Router).serializeUrl(tree as UrlTree);
+
+  /** Runs the guard and returns what its Observable emitted. */
+  function result(): unknown {
+    let value: unknown;
+    (run() as Observable<unknown>).subscribe((v) => (value = v));
+    return value;
+  }
+
+  it('lets a signed-in user in', () => {
+    setup({ configured: true, isSignedIn: () => of(true) });
+    expect(result()).toBeTrue();
   });
 
-  it('asks MsalGuard when Entra is configured, for the URL the user wanted', () => {
-    const msalGuard = jasmine.createSpyObj<MsalGuard>('MsalGuard', ['canActivate']);
-    msalGuard.canActivate.and.returnValue(of(true));
-    TestBed.configureTestingModule({
-      providers: [
-        { provide: Auth, useValue: { configured: true } },
-        { provide: MsalGuard, useValue: msalGuard },
-      ],
-    });
+  it('sends a signed-out user to /login, remembering the page they wanted', () => {
+    setup({ configured: true, isSignedIn: () => of(false) });
+    expect(asUrl(result())).toBe('/login?returnUrl=%2Forders%2Fnew');
+  });
 
-    let allowed: unknown;
-    (run() as Observable<unknown>).subscribe((result) => (allowed = result));
-    expect(msalGuard.canActivate).toHaveBeenCalledWith(route, state);
-    expect(allowed).toBeTrue();
+  it('sends everyone to /login when Entra is not configured (nobody can sign in)', () => {
+    setup({ configured: false });
+    expect(asUrl(run())).toBe('/login');
   });
 });

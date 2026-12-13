@@ -34,8 +34,8 @@
   } @else if (s.error) {
     <p class="error" role="alert">
       {{ s.error }}
-      <!-- Until step 3 the token is pasted on the Who am I page. -->
-      <a routerLink="/me">Who am I</a>
+      <!-- Step 3.4: sign-in problems (401) are sorted out on the Sign in page. -->
+      <a routerLink="/login">Sign in</a>
     </p>
   } @else if (s.page; as page) {
     @if (page.content.length === 0) {

@@ -6,8 +6,7 @@
     <p><strong>Sign-in is not configured on this machine.</strong></p>
     <p>
       Run Terraform in <code>infra/entra-spa</code> (step 3.1); it writes
-      <code>public/entra.json</code>. Then restart <code>npm start</code>. Until then, paste a token
-      on <strong>Who am I</strong>.
+      <code>public/entra.json</code>. Then restart <code>npm start</code>.
     </p>
   </div>
 } @else {
@@ -56,16 +55,20 @@
         </tbody>
       </table>
       <p class="muted">
-        Step 3.2 only shows the access token's claims. API calls still use the dev token until step
-        3.3.
+        Every call to order-service carries this access token (MsalInterceptor, step 3.3).
       </p>
     }
   } @else {
     <div class="card">
+      <!-- Step 3.4: the guard sent us here from a protected page (/login?returnUrl=...). -->
+      @if (returnUrl(); as page) {
+        <p class="muted">Sign in to continue to <code>{{ page }}</code>.</p>
+      }
       <p>
-        Sign in with your Entra test user. You'll go to Microsoft's sign-in page and come back here.
+        Sign in with your Entra test user. You'll go to Microsoft's sign-in page and come back to the page you
+        wanted.
       </p>
-      <button type="button" (click)="auth.signIn()">Sign in with Microsoft</button>
+      <button type="button" (click)="auth.signIn(returnUrl())">Sign in with Microsoft</button>
     </div>
   }
 }

@@ -14,3 +14,9 @@ variable "redirect_uri" {
   type        = string
   default     = "http://localhost:4200/redirect" # MSAL Browser v5 "redirect bridge" page (step 3.2)
 }
+
+variable "post_logout_redirect_uri" {
+  description = "Where Entra sends the browser after sign-out (step 3.4): the app's /login page, which has no guard, so signing out doesn't start a new sign-in. Registered as a second SPA redirect URI."
+  type        = string
+  default     = "http://localhost:4200/login"
+}

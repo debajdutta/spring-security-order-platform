@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { Auth } from '../../core/auth/auth';
 import { decodeJwtClaims } from '../../core/auth/jwt';
 
@@ -38,6 +38,12 @@ const CLAIMS: { claim: string; why: string }[] = [
 })
 export class Login {
   protected readonly auth = inject(Auth);
+
+  /**
+   * Step 3.4: the page the guard stopped, from /login?returnUrl=/orders. withComponentInputBinding() (app.config.ts)
+   * puts the query parameter into this input; undefined when /login was opened directly.
+   */
+  readonly returnUrl = input<string>();
 
   /** The access token's claims once the user asked for them (the token itself is never stored or logged). */
   private readonly accessClaims = signal<Record<string, unknown> | null>(null);

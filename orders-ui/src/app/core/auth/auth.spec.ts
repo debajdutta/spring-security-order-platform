@@ -98,9 +98,41 @@ describe('Auth', () => {
       expect(auth.lastError()).toBe('Sign-in failed (access_denied)');
     });
 
-    it('signIn() redirects to Microsoft asking for the order-service scopes', () => {
+    it('signIn() redirects to Microsoft asking for the order-service scopes, coming back to /orders by default', () => {
       TestBed.inject(Auth).signIn();
-      expect(msal.loginRedirect).toHaveBeenCalledWith({ scopes: config.apiScopes });
+      expect(msal.loginRedirect).toHaveBeenCalledWith({
+        scopes: config.apiScopes,
+        redirectStartPage: `${window.location.origin}/orders`,
+      });
+    });
+
+    it('signIn(returnUrl) comes back to the page the guard stopped, but never to another site', () => {
+      const auth = TestBed.inject(Auth);
+      auth.signIn('/orders/new');
+      expect(msal.loginRedirect.calls.mostRecent().args[0]?.redirectStartPage).toBe(`${window.location.origin}/orders/new`);
+      auth.signIn('https://evil.example/');
+      expect(msal.loginRedirect.calls.mostRecent().args[0]?.redirectStartPage).toBe(`${window.location.origin}/orders`);
+    });
+
+    it('isSignedIn() waits for MSAL to finish starting, then checks the cache', () => {
+      cached = [alice];
+      let signedIn: boolean | undefined;
+      TestBed.inject(Auth)
+        .isSignedIn()
+        .subscribe((v) => (signedIn = v));
+      expect(msal.handleRedirectObservable).toHaveBeenCalled();
+      expect(signedIn).toBeTrue();
+    });
+
+    it('isSignedIn() is false with an empty cache, or when MSAL fails to start', () => {
+      const auth = TestBed.inject(Auth);
+      let signedIn: boolean | undefined;
+      auth.isSignedIn().subscribe((v) => (signedIn = v));
+      expect(signedIn).toBeFalse();
+
+      msal.handleRedirectObservable.and.returnValue(throwError(() => new Error('boom')));
+      auth.isSignedIn().subscribe((v) => (signedIn = v));
+      expect(signedIn).toBeFalse();
     });
 
     it('signOut() signs out the current account', () => {

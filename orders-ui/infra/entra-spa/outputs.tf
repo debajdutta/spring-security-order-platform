@@ -32,7 +32,7 @@ resource "local_file" "angular_config" {
     clientId              = azuread_application.orders_ui.client_id
     authority             = local.authority
     redirectUri           = var.redirect_uri
-    postLogoutRedirectUri = var.redirect_uri
+    postLogoutRedirectUri = var.post_logout_redirect_uri
     apiScopes             = local.api_scopes
   })
 }

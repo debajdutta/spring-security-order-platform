@@ -35,7 +35,7 @@
     order-service: {{ health.status() }}
   </button>
 
-  <!-- Step 3.2: who is signed in. Hidden when there's no entra.json (dev-token-only mode). -->
+  <!-- Step 3.2: who is signed in. Hidden when there's no entra.json (sign-in not set up). -->
   @if (auth.configured) {
     @if (auth.account(); as account) {
       <a class="user" routerLink="/login" title="Signed in: open the Sign in page">{{

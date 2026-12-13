@@ -7,7 +7,7 @@ import { CreateOrderRequest, Order, OrderQuery, Page } from './order.model';
 /**
  * The orders part of order-service's API: one method per endpoint, each returning a typed Observable.
  *
- * Like MeApi (2.1) it stays thin: no state, no subscribe, no token handling (devTokenInterceptor adds the token to
+ * Like MeApi (2.1) it stays thin: no state, no subscribe, no token handling (MsalInterceptor adds the token to
  * every /api/v1 call). Step 2.2 adds list(); step 2.3 adds create().
  *
  * Created with `npx ng generate service core/orders/order-api`.

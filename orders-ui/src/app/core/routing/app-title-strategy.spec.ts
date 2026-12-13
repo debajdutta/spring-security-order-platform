@@ -1,9 +1,11 @@
 import { TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
 import { TitleStrategy, provideRouter } from '@angular/router';
+import { of } from 'rxjs';
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { routes } from '../../app.routes';
+import { Auth } from '../auth/auth';
 import { Logger } from '../logging/logger';
 import { AppTitleStrategy } from './app-title-strategy';
 
@@ -17,6 +19,8 @@ describe('AppTitleStrategy', () => {
         provideRouter(routes),
         { provide: TitleStrategy, useClass: AppTitleStrategy }, // the same registration as app.config.ts
         { provide: Logger, useValue: logger },
+        // Step 3.4: the real routes are guarded; let the guard through (signed-in-guard.spec.ts tests the guard).
+        { provide: Auth, useValue: { configured: true, isSignedIn: () => of(true) } },
       ],
     });
   });

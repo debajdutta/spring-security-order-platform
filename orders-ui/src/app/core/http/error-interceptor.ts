@@ -10,8 +10,8 @@ import { SystemErrors } from './system-errors';
  * each translate statuses into sentences.
  *
  * Where it sits (app.config.ts): FIRST in the list, so on the way BACK it runs LAST:
- *     request:   errorInterceptor → loggingInterceptor → devTokenInterceptor → server
- *     response:  server → devTokenInterceptor → loggingInterceptor → errorInterceptor → the page
+ *     request:   errorInterceptor → loggingInterceptor → MsalInterceptor → server
+ *     response:  server → MsalInterceptor → loggingInterceptor → errorInterceptor → the page
  * That way the logging interceptor still sees the original HttpErrorResponse (and logs its status), and the page
  * gets the converted ApiError.
  *

@@ -50,7 +50,18 @@ describe('Login', () => {
   it('offers "Sign in with Microsoft" when signed out', async () => {
     await render(true);
     button('Sign in with Microsoft').click();
-    expect(auth.signIn).toHaveBeenCalled();
+    expect(auth.signIn).toHaveBeenCalledWith(undefined); // opened directly: Auth falls back to /orders
+  });
+
+  it('came from a protected page: says where you will go, and passes that page on', async () => {
+    await render(true);
+    // In the app, withComponentInputBinding() sets this from /login?returnUrl=/orders/new.
+    fixture.componentRef.setInput('returnUrl', '/orders/new');
+    await fixture.whenStable();
+
+    expect(text()).toContain('Sign in to continue to /orders/new');
+    button('Sign in with Microsoft').click();
+    expect(auth.signIn).toHaveBeenCalledWith('/orders/new');
   });
 
   it('shows the signed-in user and signs out', async () => {

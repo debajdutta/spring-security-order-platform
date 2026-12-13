@@ -7,7 +7,7 @@ import { InjectionToken } from '@angular/core';
  * Why a JSON file fetched at runtime, not an environment.ts file:
  *  - the same build works everywhere: each deployment serves its own entra.json next to index.html
  *    ("build once, deploy many");
- *  - `ng test` and fresh clones work without it: no file → no MSAL → the app runs with the dev token only.
+ *  - `ng test` and fresh clones work without it: no file → no MSAL → the app starts and /login explains the setup.
  *    (A file swapped in by angular.json "fileReplacements" would break both, because the test build uses the
  *    development configuration too.)
  *
@@ -23,7 +23,7 @@ export interface EntraConfig {
   authority: string;
   /** Where Entra sends the browser back: the /redirect page. Must match the app registration EXACTLY. */
   redirectUri: string;
-  /** Where Entra sends the browser after sign-out. Uses the same /redirect page. */
+  /** Where Entra sends the browser after sign-out: /login (step 3.4), so signing out doesn't start a new sign-in. */
   postLogoutRedirectUri: string;
   /** The order-service scopes: api://<API client ID>/Orders.Read and .../Orders.Write. */
   apiScopes: string[];

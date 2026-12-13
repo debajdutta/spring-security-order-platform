@@ -1,12 +1,9 @@
 import { HTTP_INTERCEPTORS } from '@angular/common/http';
 import { EnvironmentProviders, Provider, inject } from '@angular/core';
 import {
-  MSAL_GUARD_CONFIG,
   MSAL_INSTANCE,
   MSAL_INTERCEPTOR_CONFIG,
   MsalBroadcastService,
-  MsalGuard,
-  MsalGuardConfiguration,
   MsalInterceptor,
   MsalInterceptorConfiguration,
   MsalService,
@@ -30,9 +27,8 @@ import { EntraConfig } from './entra-config';
  *  - MsalService: an Angular wrapper around it that returns Observables instead of Promises.
  *  - MsalBroadcastService: MSAL's events as Observables, e.g. inProgress$ ("is a sign-in running?").
  *
- * Step 3.3 adds:
- *  - MsalGuard + MSAL_GUARD_CONFIG: "sign in first" for protected routes (used through signedInGuard);
- *  - MsalInterceptor + MSAL_INTERCEPTOR_CONFIG: attaches an access token to calls to order-service.
+ * Step 3.3 adds MsalInterceptor + MSAL_INTERCEPTOR_CONFIG: attaches an access token to calls to order-service.
+ * (3.3 also used MsalGuard; 3.4 replaced it with our own guard that opens /login first.)
  * Older apps (NgModules) did the same with MsalModule.forRoot(...) in AppModule.
  */
 export function provideMsal(config: EntraConfig): (Provider | EnvironmentProviders)[] {
@@ -41,28 +37,12 @@ export function provideMsal(config: EntraConfig): (Provider | EnvironmentProvide
     { provide: MSAL_INSTANCE, useFactory: () => createMsalInstance(config, inject(Logger)) },
     MsalService,
     MsalBroadcastService,
-    // [api-flow 2] Step 3.3: the guard and its settings.
-    { provide: MSAL_GUARD_CONFIG, useValue: createGuardConfig(config) },
-    MsalGuard,
     // [api-flow 4] Step 3.3: MsalInterceptor is a CLASS interceptor (the pre-v15 style), registered with the
     // HTTP_INTERCEPTORS multi-provider. app.config.ts adds withInterceptorsFromDi() so HttpClient runs it, AFTER our
     // functional interceptors.
     { provide: MSAL_INTERCEPTOR_CONFIG, useValue: createInterceptorConfig(config) },
     { provide: HTTP_INTERCEPTORS, useClass: MsalInterceptor, multi: true },
   ];
-}
-
-/**
- * [api-flow 2] MsalGuard settings: when nobody is signed in, sign in with a full-page redirect, asking for the
- * order-service scopes. After the sign-in, MSAL brings the user back to the page they wanted.
- * loginFailedRoute: if the sign-in fails, show /login (it displays the error).
- */
-export function createGuardConfig(config: EntraConfig): MsalGuardConfiguration {
-  return {
-    interactionType: InteractionType.Redirect,
-    authRequest: { scopes: [...config.apiScopes] },
-    loginFailedRoute: '/login',
-  };
 }
 
 /**

@@ -1,7 +1,5 @@
-import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { Auth } from '../../core/auth/auth';
-import { DevToken } from '../../core/auth/dev-token';
+import { RouterLink } from '@angular/router';
 import { ApiError } from '../../core/http/api-error';
 import { Logger } from '../../core/logging/logger';
 // The model and this component are both called "Me", so the model is imported under another name.
@@ -13,26 +11,23 @@ import { MeApi } from '../../core/me/me-api';
  *
  * What this component does, and what it leaves to others:
  *  - it OWNS the page state: three signals (data, loading, error); the template shows one of them;
- *  - it DOESN'T build HTTP requests (MeApi does) or add the token (devTokenInterceptor does);
- *  - in step 2.1 it also offers a box to paste an access token, until the Entra sign-in exists (step 3).
+ *  - it DOESN'T build HTTP requests (MeApi does) or add the token (MsalInterceptor does, step 3.3);
+ *  - it doesn't check sign-in either: the route's signedInGuard did that before the page was created.
  *
+ * Step 3.4: the step-2 box for pasting a token is gone; the token always comes from the Microsoft sign-in.
  * Follow one call through the code: search for "[me-flow" (see the list at the top of me.html).
  */
 @Component({
   selector: 'app-me',
-  imports: [DatePipe], // pipes used in the template are imported like components
+  imports: [RouterLink], // the template's link to /login
   templateUrl: './me.html',
   styleUrl: './me.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Me implements OnInit {
-  // Services from dependency injection. All three are app-wide singletons (providedIn: 'root').
+  // Services from dependency injection: app-wide singletons (providedIn: 'root').
   private readonly meApi = inject(MeApi);
   private readonly logger = inject(Logger);
-  /** protected: the template reads devToken.info() and devToken.isExpired(). */
-  protected readonly devToken = inject(DevToken);
-  /** Step 3.3: with Entra configured, the token comes from the Microsoft sign-in, not the paste box. */
-  protected readonly auth = inject(Auth);
 
   // ---- Page state: written only by this class, read by the template --------------------------------------
   /** The answer from order-service, or null when there is none (yet). */
@@ -42,41 +37,15 @@ export class Me implements OnInit {
   /** A sentence for the user when something went wrong, else null. */
   protected readonly error = signal<string | null>(null);
 
-  /**
-   * Runs once when the router creates the page. If a token is already stored (pasted earlier, then the page was
-   * reloaded: DevToken read it back from sessionStorage), call /me straight away.
-   */
+  /** [me-flow 1] Runs once when the router creates the page (the guard has already made sure we're signed in). */
   ngOnInit(): void {
-    // Step 3.3: signed in with Microsoft (the route guard made sure of it) → MSAL attaches the token: load now.
-    if (this.auth.configured || this.devToken.token()) {
-      this.load();
-    }
+    this.load();
   }
 
   /**
-   * [me-flow 2] Called by the "Use token" button with the textarea's text (me.html, [me-flow 1]).
-   * Stores the token, then calls /me with it.
-   */
-  protected useToken(raw: string): void {
-    if (!raw.trim()) {
-      this.error.set('Paste a token first.');
-      return;
-    }
-    this.devToken.set(raw); // → [me-flow 3] in dev-token.ts
-    this.load(); //            → [me-flow 5] below
-  }
-
-  /** "Forget token": removes it from memory and sessionStorage and clears the page. */
-  protected forgetToken(): void {
-    this.devToken.clear();
-    this.me.set(null);
-    this.error.set(null);
-  }
-
-  /**
-   * [me-flow 5] Asks MeApi for the request and subscribes to it.
+   * [me-flow 2] Asks MeApi for the request and subscribes to it (also the Reload button).
    * meApi.get() only DESCRIBES the request (an Observable is lazy); subscribe() is what sends it.
-   * On its way out the request passes the interceptors ([me-flow 6]), which add the token.
+   * On its way out the request passes the interceptors ([me-flow 4]); MsalInterceptor adds the token.
    */
   protected load(): void {
     this.loading.set(true);
@@ -84,25 +53,21 @@ export class Me implements OnInit {
 
     // subscribe({ next, error }): an observer object (the form RxJS recommends).
     this.meApi.get().subscribe({
-      // [me-flow 8] 200 OK: the JSON body arrives here, already parsed and typed as MeResponse.
+      // [me-flow 6] 200 OK: the JSON body arrives here, already parsed and typed as MeResponse.
       next: (me) => {
         this.me.set(me); //          the template's @if (me(); as me) now shows the table
         this.loading.set(false); //  and hides "Loading…"
-        this.logger.info(
-          'me',
-          `Signed in as ${me.user} (${me.issuer}), roles ${me.roles.join(',') || 'none'}`,
-        );
+        // Roles and the issuer only: the user ID stays out of the logs (it identifies a person).
+        this.logger.info('me', `Loaded (${me.issuer}), roles ${me.roles.join(',') || 'none'}`);
       },
-      // [me-flow 8] [error-flow 5] Any failure arrives here instead, already converted by errorInterceptor into an
+      // [me-flow 6] [error-flow 5] Any failure arrives here instead, already converted by errorInterceptor into an
       // ApiError with a sentence in .message (step 2.4). This page only adds what's specific to it.
       error: (err: ApiError) => {
         this.me.set(null);
         this.loading.set(false);
-        // The template's @if (error(); as message) shows it.
-        const hint = this.auth.configured
-          ? 'Sign out and sign in again.'
-          : 'Paste a new token from Postman.';
-        this.error.set(err.status === 401 ? `${err.message} ${hint}` : err.message);
+        this.error.set(
+          err.status === 401 ? `${err.message} Sign out and sign in again.` : err.message,
+        );
       },
     });
   }
