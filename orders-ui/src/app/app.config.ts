@@ -1,4 +1,9 @@
-import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
+import {
+  HttpInterceptorFn,
+  provideHttpClient,
+  withInterceptors,
+  withInterceptorsFromDi,
+} from '@angular/common/http';
 import { ApplicationConfig, ErrorHandler, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { TitleStrategy, provideRouter } from '@angular/router';
 
@@ -25,7 +30,13 @@ import { AppTitleStrategy } from './core/routing/app-title-strategy';
  * loggingInterceptor never reads headers, so it can't log the token that devTokenInterceptor adds after it.
  *
  * The dev-token interceptor is only included in development builds (ng serve). environment.production is a
- * build-time constant, so a production build doesn't even contain it. Step 3 replaces it with MSAL's interceptor.
+ * build-time constant, so a production build doesn't even contain it.
+ *
+ * Step 3.3 ([api-flow 4]): with entra.json, MSAL's interceptor runs LAST (after devTokenInterceptor, which then
+ * does nothing) and attaches the access token. It's a class interceptor, so it comes in through
+ * withInterceptorsFromDi(); features run in the order they're listed in provideHttpClient(...):
+ *
+ *   request:   errorInterceptor → loggingInterceptor → devTokenInterceptor → MsalInterceptor → proxy → order-service
  */
 const interceptors: HttpInterceptorFn[] = environment.production
   ? [errorInterceptor, loggingInterceptor]
@@ -49,8 +60,9 @@ export function createAppConfig(entra: EntraConfig | null): ApplicationConfig {
       provideRouter(routes),
       // Replace the router's default TitleStrategy with ours: tab titles "<page> | Orders UI" + a log line per page.
       { provide: TitleStrategy, useClass: AppTitleStrategy },
-      // HttpClient for the whole app, with the interceptor chain above.
-      provideHttpClient(withInterceptors(interceptors)),
+      // HttpClient for the whole app, with the interceptor chain above. withInterceptorsFromDi() adds class
+      // interceptors registered as HTTP_INTERCEPTORS (MSAL's, only when provideMsal() below is used).
+      provideHttpClient(withInterceptors(interceptors), withInterceptorsFromDi()),
       // The level comes from the environment file: 'debug' for ng serve, 'info' for a production build.
       { provide: LOG_LEVEL, useValue: environment.logLevel },
       // Step 3.2: the Entra settings (or null), and MSAL's providers only when there are settings.

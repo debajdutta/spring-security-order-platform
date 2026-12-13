@@ -2,6 +2,7 @@ import { HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { environment } from '../../../environments/environment';
 import { DevToken } from './dev-token';
+import { ENTRA_CONFIG } from './entra-config';
 
 /**
  * DEVELOPMENT ONLY: adds `Authorization: Bearer <pasted token>` to calls to our API.
@@ -10,12 +11,18 @@ import { DevToken } from './dev-token';
  *     loggingInterceptor  →  devTokenInterceptor  →  Angular's HTTP backend (the browser sends the request)
  * Every HttpClient request passes through each one; each decides what to pass on with next(...).
  *
- * Registered only when environment.production is false (ng serve). Step 3 replaces it with MSAL's interceptor,
- * which gets a fresh token from Entra for each call.
+ * Registered only when environment.production is false (ng serve). Step 3.3: when Entra is configured
+ * (entra.json), it steps aside and MSAL's interceptor attaches the token, so the two can never both set the header.
+ * Step 3.4 removes it.
  *
  * Created with `npx ng generate interceptor core/auth/dev-token`.
  */
 export const devTokenInterceptor: HttpInterceptorFn = (req, next) => {
+  // Step 3.3: signed in with Microsoft? Then MsalInterceptor (later in the chain) handles the token.
+  if (inject(ENTRA_CONFIG)) {
+    return next(req);
+  }
+
   // inject() works here: Angular runs interceptors inside an injection context.
   // Same DevToken instance the Who am I page stored the token in, so token() returns the CURRENT value,
   // read at the moment this request goes out.

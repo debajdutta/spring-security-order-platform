@@ -11,41 +11,54 @@
 -->
 <h2>Who am I</h2>
 
-<!-- Development-only token box: replaced by "Sign in" in step 3. -->
-<section class="card token">
-  <!--
+@if (auth.configured) {
+  <!-- Step 3.3: signed in with Microsoft. MsalInterceptor attaches the access token to the /me call. -->
+  <section class="card">
+    <p>
+      Signed in with Microsoft: the access token comes from MSAL (see <strong>Sign in</strong> for
+      its claims).
+    </p>
+    <button type="button" (click)="load()">Reload</button>
+  </section>
+} @else {
+  <!-- Development-only token box (no entra.json on this machine). Removed in step 3.4. -->
+  <section class="card token">
+    <!--
     @if (expr; as name) evaluates expr once and gives the result a local name for this block.
     devToken.info() is a computed signal (dev-token.ts): null until a readable token is stored.
   -->
-  @if (devToken.info(); as info) {
-    <p>
-      <!--
+    @if (devToken.info(); as info) {
+      <p>
+        <!--
         [me-flow 4] Shows what DevToken read from the token's payload (who, until when).
         | date: 'HH:mm' is a template PIPE: it formats the Date for display; the value itself is unchanged.
       -->
-      Using a pasted token for <strong>{{ info.subject }}</strong>, expires {{ info.expiresAt | date: 'HH:mm' }}
-      @if (devToken.isExpired()) {
-        <span class="expired">(expired: paste a new one)</span>
-      }
-    </p>
-    <button type="button" (click)="forgetToken()">Forget token</button>
-    <!-- Reload = call /me again with the stored token (starts at [me-flow 5] via load()). -->
-    <button type="button" (click)="load()">Reload</button>
-  } @else {
-    <p>
-      Until sign-in is added (step 3), paste an <strong>access token</strong> for order-service, e.g. from Postman
-      (order-service collection, an Entra folder → Authorization → Get New Access Token → copy the token).
-    </p>
-    <!--
+        Using a pasted token for <strong>{{ info.subject }}</strong>, expires
+        {{ info.expiresAt | date: 'HH:mm' }}
+        @if (devToken.isExpired()) {
+          <span class="expired">(expired: paste a new one)</span>
+        }
+      </p>
+      <button type="button" (click)="forgetToken()">Forget token</button>
+      <!-- Reload = call /me again with the stored token (starts at [me-flow 5] via load()). -->
+      <button type="button" (click)="load()">Reload</button>
+    } @else {
+      <p>
+        Until sign-in is added (step 3), paste an <strong>access token</strong> for order-service,
+        e.g. from Postman (order-service collection, an Entra folder → Authorization → Get New
+        Access Token → copy the token).
+      </p>
+      <!--
       #tokenInput is a TEMPLATE REFERENCE VARIABLE: it names this <textarea> element inside the template,
       so the button below can read its current text with tokenInput.value. (No form library needed for one field;
       step 2.3 uses Reactive Forms for a real form.)
     -->
-    <textarea #tokenInput rows="4" placeholder="eyJ0eXAiOiJKV1Qi..."></textarea>
-    <!-- [me-flow 1] The click: (click) is an event binding that calls useToken() in me.ts with the pasted text. -->
-    <button type="button" (click)="useToken(tokenInput.value)">Use token</button>
-  }
-</section>
+      <textarea #tokenInput rows="4" placeholder="eyJ0eXAiOiJKV1Qi..."></textarea>
+      <!-- [me-flow 1] The click: (click) is an event binding that calls useToken() in me.ts with the pasted text. -->
+      <button type="button" (click)="useToken(tokenInput.value)">Use token</button>
+    }
+  </section>
+}
 
 <!--
   [me-flow 8] The page shows exactly one of: loading, an error, or the data. Each reads a signal from me.ts,
@@ -65,7 +78,9 @@
     <tr>
       <th>User</th>
       <!-- In <code> because you copy it into the admin call that grants regions (entra:<object id>). -->
-      <td><code>{{ me.user }}</code></td>
+      <td>
+        <code>{{ me.user }}</code>
+      </td>
     </tr>
     <tr>
       <th>Issuer</th>

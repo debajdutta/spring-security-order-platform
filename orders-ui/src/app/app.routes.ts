@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { signedInGuard } from './core/auth/signed-in-guard';
 import { Redirect } from './features/redirect/redirect';
 
 /**
@@ -8,25 +9,29 @@ import { Redirect } from './features/redirect/redirect';
  * - loadComponent = lazy loading: the page's code is a separate file (a "chunk"), downloaded the first time the
  *   page is opened. `ng build` lists these as "Lazy chunk files".
  * - title sets the browser tab title when the route is active.
- * - Step 3.2 adds 'login' and 'redirect' (MSAL's redirect bridge). Step 3.3 adds a guard to pages that need a
- *   signed-in user.
+ * - Step 3.2 adds 'login' and 'redirect' (MSAL's redirect bridge).
+ * - Step 3.3: canActivate: [signedInGuard] on the pages that call order-service ([api-flow 1]). Not on login,
+ *   redirect or not-found: those must open without signing in.
  */
 export const routes: Routes = [
   // '' is the root URL. pathMatch 'full' means "only when the whole URL is empty", otherwise every URL would match ''.
   { path: '', pathMatch: 'full', redirectTo: 'orders' },
   {
     path: 'orders',
+    canActivate: [signedInGuard],
     title: 'Orders',
     loadComponent: () => import('./features/orders/order-list/order-list').then((m) => m.OrderList),
   },
   {
     path: 'orders/new',
+    canActivate: [signedInGuard],
     title: 'New order',
     loadComponent: () =>
       import('./features/orders/order-create/order-create').then((m) => m.OrderCreate),
   },
   {
     path: 'me',
+    canActivate: [signedInGuard],
     title: 'Who am I',
     loadComponent: () => import('./features/me/me').then((m) => m.Me),
   },

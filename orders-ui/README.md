@@ -112,8 +112,8 @@ app and the tests, then commit.
 | 2.5 | A global `ErrorHandler` for bugs nobody caught | Replacing `ErrorHandler`, uncaught errors and Promise rejections | ✅ |
 | 3.1 | The app's own Entra registration (Terraform, `infra/entra-spa`) | SPA platform, PKCE, delegated scopes, admin consent, two teams' Terraform | ✅ |
 | 3.2 | MSAL Angular and a `/login` page (Sign in with Microsoft) | Runtime config, MSAL providers, redirect flow + redirect bridge, ID vs access token | ✅ |
-| 3.3 | Guard the pages, MSAL's token interceptor | Route guards, protected resource map | next |
-| 3.4 | Remove the pasted-token pieces; tests | | |
+| 3.3 | Guard the pages, MSAL's token interceptor; the complete sign-in → API flow | Functional guards, class interceptors via `withInterceptorsFromDi`, protected resource map | ✅ |
+| 3.4 | Remove the pasted-token pieces; tests | | next |
 | 3b (optional) | Also sign in with the platform's own auth-server (a choice on `/login`) | A generic OIDC client, two issuers | |
 | 4 | Tests for steps 2 and 3 | Testing components, forms, guards | |
 | 5 | Demo with Penn, Paige and Noah | | |
@@ -1685,6 +1685,153 @@ git push
 
 ---
 
+## 3.3 Calling order-service as the signed-in user: guard + MSAL's interceptor
+
+**What and why.** After 3.2 you could sign in, but Orders still sent the pasted dev token (or nothing → 401).
+Now:
+
+- a **guard** on Orders, New order and Who am I: not signed in → straight to Microsoft's sign-in, then back to the
+  page you wanted;
+- **MSAL's interceptor** attaches the signed-in user's access token to every call to `/api/v1/*`, from MSAL's
+  cache or renewed silently with the refresh token;
+- the dev-token interceptor **steps aside** when Entra is configured (removed in 3.4), and Who am I hides the
+  paste box.
+
+Without `public/entra.json` everything behaves as in step 2 (no guard check, pasted token).
+
+### The complete flow: from "open Orders" to the table on screen
+
+Search the code for `[login-flow` (3.2) and `[api-flow` (3.3); `[list-flow` (2.2) and `[error-flow` (2.4) are the
+parts you already know.
+
+```
+ Browser (orders-ui)                         Entra ID                          order-service (:8080)
+ ─────────────────────────────────────────   ───────────────────────────────   ─────────────────────────────
+
+ 0  start-up        main.ts fetches /entra.json → createAppConfig(entra) → MSAL providers   [login-flow 1, 2]
+                    App.ngOnInit → Auth.start() → handleRedirectObservable()                [login-flow 5]
+
+ 1  open /orders    router → signedInGuard → MsalGuard.canActivate                          [api-flow 1, 2]
+                    MSAL cache has an account?  yes → go to step 5
+                                                no  → loginRedirect(scopes Orders.Read/Write), back to /orders later
+
+ 2  sign in         browser → /authorize?client_id=<SPA>&code_challenge=…&scope=api://…/Orders.Read …
+                                             user signs in (password, MFA,
+                                             Conditional Access)
+                                             ← 302 to /redirect?code=…
+
+ 3  bridge          /redirect → broadcastResponseToMainFrame() → back to /orders            [login-flow 4]
+
+ 4  tokens          handleRedirectObservable(): POST /token  code + code_verifier (CORS, no secret)
+                                             checks verifier vs challenge
+                                             ← ID token, access token, refresh token
+                    MSAL validates the ID token, caches all three in sessionStorage;
+                    guard sees the account → true                                           [login-flow 5]
+
+ 5  page loads      OrderList: signals → switchMap → OrderApi.list() → HttpClient.get('/api/v1/orders?…') [list-flow]
+
+ 6  interceptors    errorInterceptor → loggingInterceptor → devTokenInterceptor (steps aside)
+                    → MsalInterceptor: '/api/v1/*' in protectedResourceMap? yes →
+                      acquireTokenSilent: cached token still valid? use it;
+                      expired? POST /token grant_type=refresh_token (new access + refresh token);
+                      refresh token expired too? hidden iframe via /redirect, else full sign-in
+                    → Authorization: Bearer <access token>                                  [api-flow 4]
+
+ 7  proxy           ng serve's proxy forwards /api → localhost:8080 (same origin for the browser: no CORS)
+
+ 8  order-service                                                           Spring Security resource server:
+                                                                            signature (Entra's JWKS keys, kid),
+                                                                            iss = tenant v2, aud = API client ID,
+                                                                            exp/nbf → else 401
+                                                                            scp → orders.read / orders.write,
+                                                                            roles → READER / WRITER / ADMIN,
+                                                                            user = entra:<oid>
+                                                                            → else 403
+                                                                            phase 5: region grants filter the
+                                                                            query; Readers get masked names
+                                                                            ← 200 Page<Order> (or Problem Details)
+
+ 9  back            errorInterceptor (errors → ApiError, banner for 0/5xx) → OrderList signals → table  [error-flow]
+```
+
+Things to notice:
+
+- **Two different "is the user allowed?" checks.** The guard (browser) only decides whether to show the page or
+  sign in first: it's UX. order-service decides what the user may do, for every request: that's security.
+- **Tokens never pass through our code.** MSAL gets, caches and renews them; the interceptor adds the header.
+  Our logging interceptor runs *before* it, so it can't log the token.
+- **Silent renewal order:** cached access token → refresh token (24 h for a SPA) → hidden iframe on `/redirect`
+  (needs the Entra session cookie) → interactive redirect. Step 6's fallbacks are why `offline_access` and the
+  redirect bridge matter.
+- **Where a 401 can still come from:** clock skew, a token for the wrong API (`aud`), or order-service not
+  running the `entra` profile. A 403 means the token is fine but the scope, role or region says no.
+
+### Files
+
+| File | Change | What to look at |
+|---|---|---|
+| `src/app/core/auth/signed-in-guard.ts` | new | Functional `CanActivateFn`: no Entra → `true`; else delegates to `MsalGuard` (waits for MSAL to start, so a page reload doesn't send you to Microsoft again) |
+| `src/app/core/auth/msal.ts` | changed | Adds `MsalGuard` + `createGuardConfig()` (redirect, API scopes, `loginFailedRoute: '/login'`) and `MsalInterceptor` + `createInterceptorConfig()` (`'/api/v1/*'` → API scopes, `strictMatching: true`) |
+| `src/app/app.config.ts` | changed | `provideHttpClient(withInterceptors([...]), withInterceptorsFromDi())`: class interceptors (MSAL's) run after the functional ones |
+| `src/app/app.routes.ts` | changed | `canActivate: [signedInGuard]` on `orders`, `orders/new`, `me` (not on `login`, `redirect`, `**`) |
+| `src/app/core/auth/dev-token-interceptor.ts` | changed | Does nothing when `ENTRA_CONFIG` is set |
+| `src/app/features/me/me.*` | changed | With Entra: no paste box, loads `/me` at once; 401 hint "sign in again" |
+| `msal.spec.ts` | new | The **real** `MsalInterceptor` with our map: token on `/api/v1/orders?…` and `/api/v1/me`; none on `/actuator/health`, another site, or `/api/v10/…` |
+| `signed-in-guard.spec.ts`, `dev-token-interceptor.spec.ts`, `me.spec.ts` | new/changed | The two guard modes; the interceptor stepping aside; Who am I with sign-in. 106 tests |
+
+### Try it
+
+```bash
+cd ~/Coding/SpringBoot/ssop-angular-spa/orders-ui
+npm run test:ci        # TOTAL: 106 SUCCESS
+npm start              # order-service running with the entra profile
+```
+
+1. Open a **new private window** (no MSAL cache) → <http://localhost:4200/orders> → you go straight to Microsoft;
+   after signing in you land on **/orders** (not /login) and the list loads.
+2. DevTools → **Network** → the `orders?…` request → **Headers**: `Authorization: Bearer eyJ…`. The
+   `actuator/health` request has **no** Authorization header.
+3. **Who am I**: no paste box; the table shows `entra:<oid>`, your roles, scopes and regions.
+4. Reload the page: no trip to Microsoft (the guard waits for MSAL, finds the cached account).
+5. Sign in as a Reader (e.g. Paige) in another private window: Orders shows masked names; **New order** → 403
+   message, as in step 2, but now with her real sign-in.
+6. **Sign out** → open Orders → Microsoft's sign-in again.
+7. Console: one `WARN msal …` line is normal only if something needs attention; there's no "strictMatching"
+   warning because it's set explicitly.
+
+**Troubleshooting**
+
+| Symptom | Cause / fix |
+|---|---|
+| Orders: 401 although signed in | No `Authorization` header in Network → the map didn't match (it's `'/api/v1/*'`); header present → see "where a 401 can come from" above |
+| Endless bounce between the app and Microsoft | Usually the redirect URI or `entra.json` doesn't match the registration; clear Session Storage and check `/redirect` is registered |
+| `interaction_in_progress` | An earlier sign-in didn't finish; close the tab or clear Session Storage |
+
+### How to explain it in an interview
+
+- **Functional guard vs class guard:** `CanActivateFn` (Angular 15+) is a function using `inject()`; older code has
+  `class AuthGuard implements CanActivate`. Ours wraps a library class guard, which is a common migration pattern.
+- **Class interceptors in a functional app:** `withInterceptorsFromDi()` lets `HTTP_INTERCEPTORS` classes (like
+  `MsalInterceptor`) run; features run in the order they're listed in `provideHttpClient(...)`.
+- **protectedResourceMap = allow-list:** only matching URLs get a token, with the scopes for that API; one entry
+  per API when a SPA calls several (each gets a token with its own `aud`). MSAL Angular v5 matches strictly, so use
+  `/*` for sub-paths.
+- **Silent renewal chain** (cache → refresh token → iframe → interactive) and why a BFF replaces all of it with a
+  server-side session.
+- **The guard is not security:** the API validates every token (signature, `iss`, `aud`, `exp`, scope, role,
+  data rules).
+
+**Commit**
+
+```bash
+cd ~/Coding/SpringBoot/ssop-angular-spa
+git add -A && git status --short      # public/entra.json and *.tfstate must NOT appear
+git commit -m "3.3 guard and MSAL interceptor: call order-service as the signed-in user"
+git push
+```
+
+---
+
 ## Manual test checklist (end of step 2)
 
 Run these in order after step 2 (and again after each later step). Each line says what to do and what you should
@@ -1741,6 +1888,6 @@ see. DevTools open on **Console** (Verbose on) and **Network**.
 
 | # | Do | Expect |
 |---|---|---|
-| T19 | `npm run test:ci` | `TOTAL: 74 SUCCESS` (98 after step 3.2) |
+| T19 | `npm run test:ci` | `TOTAL: 74 SUCCESS` (98 after step 3.2, 106 after 3.3) |
 | T20 | `npm run build` | Builds; "Lazy chunk files" lists the four pages |
 | T21 | 2.5's "Try it": a temporary `throw` in `reload()` | Generic banner + `ERROR errors Unexpected error: Boom (test)` with a stack trace; remove the line afterwards |

@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { fakeJwt } from '../../../testing/fake-jwt';
+import { Auth } from '../../core/auth/auth';
 import { DevToken } from '../../core/auth/dev-token';
 import { devTokenInterceptor } from '../../core/auth/dev-token-interceptor';
 import { errorInterceptor } from '../../core/http/error-interceptor';
@@ -13,13 +14,19 @@ describe('Me (Who am I page)', () => {
   let httpMock: HttpTestingController;
   let page: HTMLElement;
 
-  const token = fakeJwt({ preferred_username: 'penn@example.com', exp: Math.floor(Date.now() / 1000) + 3600 });
+  const token = fakeJwt({
+    preferred_username: 'penn@example.com',
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  });
 
   beforeEach(async () => {
     sessionStorage.clear();
     await TestBed.configureTestingModule({
       imports: [Me],
-      providers: [provideHttpClient(withInterceptors([errorInterceptor, devTokenInterceptor])), provideHttpClientTesting()],
+      providers: [
+        provideHttpClient(withInterceptors([errorInterceptor, devTokenInterceptor])),
+        provideHttpClientTesting(),
+      ],
     }).compileComponents();
     httpMock = TestBed.inject(HttpTestingController);
   });
@@ -49,7 +56,14 @@ describe('Me (Who am I page)', () => {
 
     const req = httpMock.expectOne('/api/v1/me');
     expect(req.request.headers.get('Authorization')).toBe(`Bearer ${token}`);
-    req.flush({ user: 'entra:123', issuer: 'entra', roles: ['WRITER'], scopes: ['orders.read'], regions: ['EU'], unrestricted: false });
+    req.flush({
+      user: 'entra:123',
+      issuer: 'entra',
+      roles: ['WRITER'],
+      scopes: ['orders.read'],
+      regions: ['EU'],
+      unrestricted: false,
+    });
     await fixture.whenStable();
 
     expect(page.textContent).toContain('penn@example.com');
@@ -71,11 +85,44 @@ describe('Me (Who am I page)', () => {
     TestBed.inject(DevToken).set(token);
     await render();
 
-    httpMock
-      .expectOne('/api/v1/me')
-      .flush({ user: 'entra:9', issuer: 'entra', roles: ['READER'], scopes: ['orders.read'], regions: [], unrestricted: false });
+    httpMock.expectOne('/api/v1/me').flush({
+      user: 'entra:9',
+      issuer: 'entra',
+      roles: ['READER'],
+      scopes: ['orders.read'],
+      regions: [],
+      unrestricted: false,
+    });
     await fixture.whenStable();
 
     expect(page.textContent).toContain('none yet');
+  });
+
+  it('with Microsoft sign-in (step 3.3): no paste box, calls /me straight away', async () => {
+    // beforeEach already built the test module; start a new one where Auth says "configured".
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [Me],
+      providers: [
+        provideHttpClient(withInterceptors([errorInterceptor])),
+        provideHttpClientTesting(),
+        { provide: Auth, useValue: { configured: true } },
+      ],
+    }).compileComponents();
+    httpMock = TestBed.inject(HttpTestingController);
+    await render();
+
+    expect(page.querySelector('textarea')).toBeNull();
+    expect(page.textContent).toContain('Signed in with Microsoft');
+    httpMock.expectOne('/api/v1/me').flush({
+      user: 'entra:abc',
+      issuer: 'entra',
+      roles: ['WRITER'],
+      scopes: [],
+      regions: ['US'],
+      unrestricted: false,
+    });
+    await fixture.whenStable();
+    expect(page.textContent).toContain('entra:abc');
   });
 });

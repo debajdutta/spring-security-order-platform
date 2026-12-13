@@ -1,5 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { Auth } from '../../core/auth/auth';
 import { DevToken } from '../../core/auth/dev-token';
 import { ApiError } from '../../core/http/api-error';
 import { Logger } from '../../core/logging/logger';
@@ -30,6 +31,8 @@ export class Me implements OnInit {
   private readonly logger = inject(Logger);
   /** protected: the template reads devToken.info() and devToken.isExpired(). */
   protected readonly devToken = inject(DevToken);
+  /** Step 3.3: with Entra configured, the token comes from the Microsoft sign-in, not the paste box. */
+  protected readonly auth = inject(Auth);
 
   // ---- Page state: written only by this class, read by the template --------------------------------------
   /** The answer from order-service, or null when there is none (yet). */
@@ -44,7 +47,8 @@ export class Me implements OnInit {
    * reloaded: DevToken read it back from sessionStorage), call /me straight away.
    */
   ngOnInit(): void {
-    if (this.devToken.token()) {
+    // Step 3.3: signed in with Microsoft (the route guard made sure of it) → MSAL attaches the token: load now.
+    if (this.auth.configured || this.devToken.token()) {
       this.load();
     }
   }
@@ -84,7 +88,10 @@ export class Me implements OnInit {
       next: (me) => {
         this.me.set(me); //          the template's @if (me(); as me) now shows the table
         this.loading.set(false); //  and hides "Loading…"
-        this.logger.info('me', `Signed in as ${me.user} (${me.issuer}), roles ${me.roles.join(',') || 'none'}`);
+        this.logger.info(
+          'me',
+          `Signed in as ${me.user} (${me.issuer}), roles ${me.roles.join(',') || 'none'}`,
+        );
       },
       // [me-flow 8] [error-flow 5] Any failure arrives here instead, already converted by errorInterceptor into an
       // ApiError with a sentence in .message (step 2.4). This page only adds what's specific to it.
@@ -92,7 +99,10 @@ export class Me implements OnInit {
         this.me.set(null);
         this.loading.set(false);
         // The template's @if (error(); as message) shows it.
-        this.error.set(err.status === 401 ? `${err.message} Paste a new token from Postman.` : err.message);
+        const hint = this.auth.configured
+          ? 'Sign out and sign in again.'
+          : 'Paste a new token from Postman.';
+        this.error.set(err.status === 401 ? `${err.message} ${hint}` : err.message);
       },
     });
   }
