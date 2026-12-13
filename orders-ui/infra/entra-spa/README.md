@@ -10,6 +10,62 @@ test users see no consent prompt.
 platform's `infra/entra` at the repository root (the backend team). This configuration (the UI team) only **reads** them and
 creates the UI's own registration, in its **own Terraform state**. Neither can change the other's resources.
 
+## In plain terms
+
+The plan creates **4 things in Entra plus 1 local file**, and changes nothing that already exists:
+
+1. **An app registration `ssop-orders-ui`**: the Angular app's identity, "a web page at `http://localhost:4200/` that
+   people can sign in to". Type **single-page application**: the browser does the sign-in itself, with no secret.
+2. **Permission requests**: call the order API **as the signed-in user** (`Orders.Read`, `Orders.Write`), sign the user
+   in and know their name (`openid`, `profile`), renew the sign-in quietly (`offline_access`).
+3. **Its enterprise application (service principal)**: the app's presence in the tenant, needed before anyone can sign
+   in to it.
+4. **Admin consent** for those permissions: "the admin already said yes", so test users never see an "Allow this app?"
+   prompt.
+5. **On your Mac:** `src/environments/entra.local.ts` with the tenant ID, the new client ID and the API scopes, for the
+   Angular app (git-ignored).
+
+**Only looked up, never changed:** the order API (`ssop-order-service-api`) and its scopes; the roles
+(`Orders.Reader/Writer/Admin`) and the users' role assignments; the Postman and batch apps; the platform's Terraform;
+order-service.
+
+## Design: how the app gets permission, and where `aud` and the roles come from
+
+The UI app never sets `aud`, and it gets no roles of its own. Each piece comes from a different place:
+
+| Piece | Set by | Where | Meaning |
+|---|---|---|---|
+| **Roles** `Orders.Reader/Writer/Admin` | backend team | **defined on the API** registration (`infra/entra/api.tf`) and **assigned to users on the API** (`infra/entra/users.tf`, app-role assignments on the API's service principal) | What the **user** may do in this API. They belong to the API, so they follow the user into every client: Postman, `ssop-orders-ui`, later the BFF |
+| **Permission to call the API** | UI team (this folder) | `required_resource_access` in `main.tf` (the API's delegated scopes, found through the API's client ID) | The **app** may ask for tokens for the API on a user's behalf |
+| **Consent** | UI team (this folder) | `azuread_service_principal_delegated_permission_grant.orders_ui_api` | The admin approved that request for all users |
+| **`aud`** | **Entra**, at sign-in | decided by the scope the app asks for: `api://<API client ID>/Orders.Read …` names the resource | The token is **for the order API**; order-service rejects any other `aud` (401) |
+
+At sign-in (step 3.2) MSAL asks for the scopes in `entra.local.ts`. Entra checks the app may ask (permission +
+consent) and that the user signed in, then issues a token **for the API**:
+
+```json
+{
+  "aud":   "<order-API client ID>",        // for the order API (from the scope prefix api://<API id>/)
+  "azp":   "<ssop-orders-ui client ID>",   // which app asked (Postman's ID when it comes from Postman)
+  "scp":   "Orders.Read Orders.Write",     // what the APP may do for the user (permission + consent)
+  "roles": ["Orders.Writer"],              // what the USER may do in THIS API (their assignment on the API)
+  "oid":   "<user's object ID>",
+  "iss":   "https://login.microsoftonline.com/<tenant>/v2.0"
+}
+```
+
+Only this API's roles go into `roles`, because the token is for this API. order-service then checks `aud`, signature,
+issuer and expiry, and requires **both** a scope and a role per endpoint: Paige has `Orders.Write` in `scp` (the app
+may write) but the role `Orders.Reader` (she may not), so creating an order gives her 403.
+
+```
+Backend team:  API "ssop-order-service-api" ── defines roles ──► Reader / Writer / Admin
+                                             ── assigns users ─► Penn = Writer, Paige = Reader, …
+UI team:       App "ssop-orders-ui" ── required_resource_access + consent ──► may ask for Orders.Read / Orders.Write
+Sign-in:       asks for "api://<API id>/Orders.Read …" → token { aud = API, azp = orders-ui, scp, roles }
+order-service: checks aud, then scope AND role
+```
+
 ## What gets created
 
 | Resource | Name / value | Why |

@@ -1490,6 +1490,12 @@ users. The UI team (this project's `infra/entra-spa`) owns only its own client, 
 and **reads** the API through data sources. The contract between them (tenant, prefix, scope names, the API's
 `api://` URI, the roles) is written down in `infra/entra-spa/README.md`.
 
+**What the plan configures, and how permission, `aud` and roles fit together:** see
+`infra/entra-spa/README.md`, sections **In plain terms** (the 4 Entra objects + 1 local file, and what is only read)
+and **Design** (roles live on the API and follow the user into every client; the app gets delegated scopes + admin
+consent; Entra sets `aud` from the scope the app asks for, `api://<API client ID>/Orders.Read`; order-service checks
+`aud`, then scope AND role).
+
 **Files**
 
 | File | What to look at |
