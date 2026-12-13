@@ -6,11 +6,26 @@ built up from the plain `ng new` starter one small step at a time. Each step say
 concept it shows, how to check it works, and how to explain it in an interview.
 
 **Stack:** Angular 21 (standalone components, signals, zoneless) · TypeScript 5.9 · RxJS 7 · Jasmine + Karma ·
-later MSAL Angular v5 (Entra sign-in) and Terraform (the Entra app registration).
+MSAL Angular v5 (Entra sign-in, Auth Code + PKCE) · Terraform (the app's own Entra registration, `infra/entra-spa`).
 
 **Where it lives:** a side track of the platform (branch `assignment/angular-spa`), the browser client for
 order-service. order-service is unchanged; commands below run from this `orders-ui/` folder unless they say otherwise.
-The step commits (`1.0` … `3.x`) were made while it was a separate project and were brought in with `git subtree`.
+Steps `1.0` … `3.1` were made while it was a separate project and brought in with `git subtree` (history kept); the
+later steps were committed on the branch.
+
+## Quick start (everything already set up once)
+
+```bash
+# terminal 1: order-service trusting Entra (platform repo)
+cd order-service && SPRING_PROFILES_ACTIVE=entra ./start.sh --skip-tests
+# once per machine: the SPA's Entra registration → writes public/entra.json (step 3.1, details in infra/entra-spa)
+cd orders-ui/infra/entra-spa && terraform init && terraform plan -out spa.tfplan && terraform apply spa.tfplan
+# terminal 2
+cd orders-ui && npm install && npm start      # http://localhost:4200 → Sign in with Microsoft
+```
+
+Without `public/entra.json` the app still starts, and `/login` explains how to set sign-in up. The full manual test
+list is at the end of this README.
 
 ## Commands
 
@@ -77,22 +92,19 @@ Scripts panel or F5), stop it with **Terminal → Terminate Task** or the trash-
   file (`app.ts`, `order-list.ts`).
 - **Network** tab: every HTTP call (from 1.4) and the lazy page chunks (from 1.2).
 
-## Local git (optional, nothing is pushed)
+## Git: one commit per step
 
-`ng new` already ran `git init` and made a first commit (`initial commit`), on this Mac only. Using it is optional,
-but it makes each step easy to see and to undo:
+Every step below ends with its **Commit** command: look at the change first (`git diff`, or VS Code's Source Control
+panel, Ctrl+Shift+G), run the app and the tests, then commit. The step commits are the history of the tutorial:
+`git log --oneline -- orders-ui` lists them, and `git show <commit>` shows exactly what one step changed.
 
 ```bash
 git status                     # what changed since the last commit
 git diff                       # the exact lines added or changed
-git add -A && git commit -m "1.1 shell and header"   # snapshot after a step
-git log --oneline              # list of snapshots
-git restore .                  # throw away uncommitted changes (back to the last snapshot)
+git restore .                  # throw away uncommitted changes (back to the last commit)
 ```
 
-There is no GitHub remote, so nothing leaves the machine unless you add one later. Every step below ends with its
-**Commit** command: look at the change first (`git diff`, or VS Code's Source Control panel, Ctrl+Shift+G), run the
-app and the tests, then commit.
+Never committed (git-ignored): `public/entra.json`, Terraform state, `terraform.tfvars`, plan files, `coverage/`.
 
 ## Steps
 

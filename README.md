@@ -29,8 +29,10 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 |---|---|---|---|
 | **order-service** | 8080 | Orders REST API: CRUD, status lifecycle, search, versioning; role and ownership rules | [order-service/README.md](order-service/README.md) |
 | **auth-server** | 9000 | OAuth2 / OIDC authorization server (Spring Authorization Server): sign-in, JWT access tokens, public keys | [auth-server/README.md](auth-server/README.md) |
+| **orders-ui** | 4200 | Browser client (Angular 21 SPA): signs in with Microsoft Entra (MSAL, Auth Code + PKCE) and calls order-service as the user. Side track | [orders-ui/README.md](orders-ui/README.md) |
 
-Each service is an independent Spring Boot application with its own Maven build (`pom.xml`, `mvnw`).
+Each service is an independent Spring Boot application with its own Maven build (`pom.xml`, `mvnw`); orders-ui is an
+npm project (`npm start`).
 
 ## Architecture
 
@@ -49,6 +51,14 @@ client ──1. sign in, get JWT──▶ auth-server (:9000)
 ```
 
 In phase 4 Microsoft Entra ID takes the auth-server's place (or sits next to it); order-service only changes configuration.
+
+The browser client (side track, tag `side-angular-spa`) is one more client of the same API, with its own Entra
+registration; order-service doesn't change:
+
+```
+browser ── orders-ui (:4200) ──sign in (Auth Code + PKCE, MSAL)──▶ Entra ID
+              └──/api, Bearer JWT, through the dev-server proxy──▶ order-service (:8080) ── same rules
+```
 
 In phase 5 order-service also keeps **region grants** (which regions a caller may see) in its database. They are
 permissions keyed by the caller's name from the token, not users: no passwords, no profiles.
@@ -77,9 +87,14 @@ spring-security-order-platform/
 ├── README.md          this file: platform overview, phases, tags, roadmap
 ├── order-service/     orders API (Maven project, Postman collection, start.sh)
 ├── auth-server/       authorization server (Maven project)
+├── orders-ui/         browser client (Angular SPA, side track); its own Terraform in orders-ui/infra/entra-spa
 └── infra/
     └── entra/         Terraform: the Microsoft Entra ID setup for phase 4 (app registrations, roles, test users)
 ```
+
+Two Terraform setups, each with its own state: `infra/entra` (backend team: the API, scopes, roles, users) and
+`orders-ui/infra/entra-spa` (UI team: only the SPA's registration, which **reads** the API). A UI change can't touch
+the API's roles or users.
 
 ## How to follow along
 
@@ -131,6 +146,7 @@ and the auth-server in `auth-server/`.
 | `phase5-step5` | Field-level access (OWASP API3): the customer's name masked for Readers in every response (DTO mapping through `MaskingPolicy`, role hierarchy aware); Readers may not filter or sort by it (403, WARN); personal data never in logs at any level; employees' identities stay visible | paige: `"customerName": "J*** D***"`, search by customer → 403; penn: full name | [step 5.5](https://github.com/debajdutta/spring-security-order-platform/compare/phase5-step4...phase5-step5) |
 | `phase5-step6` | The access matrix: one table-driven test (`AccessMatrixIntegrationTest`, 53 cases) for every caller kind (Reader, Writer, Entra Writer, Admin, application, no role) × operation × own / other region; the same matrix as a table in the order-service README | `./mvnw test -Dtest=AccessMatrixIntegrationTest` → 53 tests pass | [step 5.6](https://github.com/debajdutta/spring-security-order-platform/compare/phase5-step5...phase5-step6) |
 | `v0.5.0-phase5` | Phase 5 complete: final READMEs and comments. **The version to check out to try phase 5** | Everything above, in one version | [wrap-up](https://github.com/debajdutta/spring-security-order-platform/compare/phase5-step6...v0.5.0-phase5) |
+| `side-angular-spa` | Side track (merged): `orders-ui`, an Angular 21 browser client. Sign in with Entra (MSAL, PKCE, redirect bridge), guard + token only to `/api/v1/*`, same rules seen by users (Penn / Paige / Noah), security review, 116 tests. order-service unchanged | [orders-ui/README.md](orders-ui/README.md) quick start | [side track](https://github.com/debajdutta/spring-security-order-platform/compare/v0.5.0-phase5...side-angular-spa) |
 
 Notes for older tags:
 - **READMEs inside step tags describe the plan at that time.** The phase plan changed after phase 1 (Entra ID moved from phase 2 to phase 4), so some older READMEs mention it; this README is the up-to-date guide.
@@ -164,7 +180,7 @@ Notes for older tags:
   - [x] Step 5.5: field-level access: customer name masked for Readers (DTOs), no filtering/sorting on it
   - [x] Step 5.6: the access matrix: one table-driven test, every caller kind × operation × own / other region
   - [x] Wrap-up: final READMEs, merged to `main` as `v0.5.0-phase5`
-- [ ] *Side track (in progress, branch `assignment/angular-spa`): browser client:* an Angular single-page app (`orders-ui/`) that signs in with Microsoft Entra (Authorization Code + PKCE) and calls order-service under the same rules (scopes, roles, regions, masking); order-service unchanged. See [orders-ui/README.md](orders-ui/README.md)
+- [x] *Side track (done, branch `assignment/angular-spa`, tag `side-angular-spa`, **merged**): browser client:* an Angular single-page app (`orders-ui/`) that signs in with Microsoft Entra (Authorization Code + PKCE) and calls order-service under the same rules (scopes, roles, regions, masking); order-service unchanged. See [orders-ui/README.md](orders-ui/README.md)
 - [ ] *Side track (planned): business rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer
 - [ ] auth-server persistence: users, clients and authorizations in a database; a persistent signing key
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)

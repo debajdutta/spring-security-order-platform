@@ -80,6 +80,19 @@ order-service: checks aud, then scope AND role
 **Not touched:** the API registration, scopes, app roles, test users and their role assignments, the Postman and
 batch clients, the platform's Terraform state, order-service.
 
+## Ownership: two Terraform setups, on purpose
+
+This folder stays a **separate root module with its own state**, also after the side track is merged (decided
+2026-12-13). Terraform state is split by ownership and blast radius, not by technology:
+
+- **Backend team** (`infra/entra`): the API registration, scopes, app roles, users. A later BFF (a confidential
+  client with a secret) belongs here too.
+- **UI team** (this folder): only the SPA's own registration, consent and its local config file.
+- **Loose coupling:** this setup **reads** the API through data sources and never manages it; a UI change can't
+  touch roles or users, and plans stay small (1–5 resources).
+- If resources ever had to move between the two states, use an `import` block in the target and a
+  `removed { lifecycle { destroy = false } }` block in the source (reviewed in a plan), not `terraform state` commands.
+
 ## What the UI team needs from the backend team (the contract)
 
 | Item | Value | Where it comes from |
@@ -105,6 +118,8 @@ If the backend team renames a scope or recreates the API registration, run `terr
 ```bash
 cd orders-ui/infra/entra-spa                     # from the repository root
 cp terraform.tfvars.example terraform.tfvars     # same tenant_id and name_prefix as the platform
+                                                 # (its terraform.tfvars is git-ignored: copy the values from
+                                                 #  the clone where you ran infra/entra, not from a fresh one)
 terraform init
 terraform plan -out spa.tfplan
 ```
