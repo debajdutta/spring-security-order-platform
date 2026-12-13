@@ -1,0 +1,73 @@
+<!--
+  Who am I page template.
+
+  How to read the "[me-flow N]" comments: they mark, in order, every place a "Who am I" call passes through,
+  across files. Search the project for "me-flow" (VS Code: Cmd+Shift+F) to follow one call from the page to
+  the screen:
+    1 me.ts: the page opens (ngOnInit)          4 app.config.ts: interceptors (MsalInterceptor adds the token)
+    2 me.ts: load() (also the Reload button)    5 the proxy and order-service (outside this code)
+    3 me-api.ts: the request is described       6 me.ts: the answer lands in signals → back here
+-->
+<h2>Who am I</h2>
+
+<section class="card">
+  <p>
+    What order-service knows about you: it reads the access token that MSAL attached to this call. To see that
+    token's claims (and compare them with your ID token), open <a routerLink="/login">your account page</a>.
+  </p>
+  <!-- (click) is an event binding: calls load() in me.ts again ([me-flow 2]). -->
+  <button type="button" (click)="load()">Reload</button>
+</section>
+
+<!--
+  [me-flow 6] The page shows exactly one of: loading, an error, or the data. Each reads a signal from me.ts,
+  so when load() sets a signal, Angular re-renders just the part that reads it.
+-->
+@if (loading()) {
+  <p>Loading…</p>
+}
+
+@if (error(); as message) {
+  <!-- role="alert" makes screen readers announce the message as soon as it appears. -->
+  <p class="error" role="alert">{{ message }}</p>
+}
+
+@if (me(); as me) {
+  <table class="card">
+    <tr>
+      <th>User</th>
+      <!-- In <code> because you copy it into the admin call that grants regions (entra:<object id>). -->
+      <td>
+        <code>{{ me.user }}</code>
+      </td>
+    </tr>
+    <tr>
+      <th>Issuer</th>
+      <td>{{ me.issuer }}</td>
+    </tr>
+    <tr>
+      <th>Roles</th>
+      <!-- Plain method calls on values are allowed in templates; "|| 'none'" covers an empty array (''). -->
+      <td>{{ me.roles.join(', ') || 'none' }}</td>
+    </tr>
+    <tr>
+      <th>Scopes</th>
+      <td>{{ me.scopes.join(', ') || 'none' }}</td>
+    </tr>
+    <tr>
+      <th>Regions</th>
+      <td>
+        @if (me.unrestricted) {
+          all (admin)
+        } @else {
+          <!-- @for ... @empty: the @empty block shows when the list has no items. -->
+          @for (region of me.regions; track region) {
+            <span class="pill">{{ region }}</span>
+          } @empty {
+            none yet: an admin must grant regions before you can see or create orders
+          }
+        }
+      </td>
+    </tr>
+  </table>
+}

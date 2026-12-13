@@ -1,0 +1,52 @@
+.card {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+// Same button look as the New order form: primary = blue, secondary = outlined.
+button {
+  margin-right: 8px;
+  padding: 6px 14px;
+  border: 1px solid #2563eb;
+  border-radius: 6px;
+  background: #2563eb;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+
+  &.secondary {
+    border-color: #d1d5db;
+    background: #fff;
+    color: #374151;
+  }
+}
+
+.muted {
+  color: #6b7280;
+  font-size: 0.9rem;
+}
+
+.error {
+  color: #991b1b;
+}
+
+table.claims {
+  width: 100%;
+  border-collapse: separate;
+
+  th {
+    text-align: left;
+    color: #6b7280;
+    font-weight: 500;
+    padding: 4px 12px 4px 0;
+  }
+
+  td {
+    padding: 4px 12px 4px 0;
+    vertical-align: top;
+    word-break: break-all;
+  }
+}

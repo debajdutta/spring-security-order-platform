@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars (git-ignored) and fill in. Use the SAME values as the platform's infra/entra/terraform.tfvars.
+tenant_id   = "00000000-0000-0000-0000-000000000000"
+name_prefix = "ssop"
+# redirect_uri             = "http://localhost:4200/redirect"   # default; must match MSAL's redirectUri exactly
+# post_logout_redirect_uri = "http://localhost:4200/login"      # default; where sign-out lands
