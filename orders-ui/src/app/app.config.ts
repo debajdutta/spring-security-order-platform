@@ -5,6 +5,8 @@ import { TitleStrategy, provideRouter } from '@angular/router';
 import { environment } from '../environments/environment';
 import { routes } from './app.routes';
 import { devTokenInterceptor } from './core/auth/dev-token-interceptor';
+import { ENTRA_CONFIG, EntraConfig } from './core/auth/entra-config';
+import { provideMsal } from './core/auth/msal';
 import { AppErrorHandler } from './core/errors/app-error-handler';
 import { errorInterceptor } from './core/http/error-interceptor';
 import { loggingInterceptor } from './core/http/logging-interceptor';
@@ -33,19 +35,27 @@ const interceptors: HttpInterceptorFn[] = environment.production
  * Application-wide providers: the root injector's configuration (what used to be AppModule's `providers`).
  * Services marked `providedIn: 'root'` (Logger, MeApi, DevToken...) don't need to be listed; values without a
  * class, framework features and replacements do.
+ *
+ * Step 3.2: a function instead of a constant, because the providers depend on entra.json, which main.ts loads
+ * before Angular starts ([login-flow 2]). With no entra.json, MSAL isn't provided at all.
  */
-export const appConfig: ApplicationConfig = {
-  providers: [
-    // [bug-flow 2] Forwards the browser's uncaught errors and unhandled Promise rejections to the ErrorHandler.
-    provideBrowserGlobalErrorListeners(),
-    // Replace Angular's default ErrorHandler (console.error only) with ours: log + banner (step 2.5).
-    { provide: ErrorHandler, useClass: AppErrorHandler },
-    provideRouter(routes),
-    // Replace the router's default TitleStrategy with ours: tab titles "<page> | Orders UI" + a log line per page.
-    { provide: TitleStrategy, useClass: AppTitleStrategy },
-    // HttpClient for the whole app, with the interceptor chain above.
-    provideHttpClient(withInterceptors(interceptors)),
-    // The level comes from the environment file: 'debug' for ng serve, 'info' for a production build.
-    { provide: LOG_LEVEL, useValue: environment.logLevel },
-  ],
-};
+export function createAppConfig(entra: EntraConfig | null): ApplicationConfig {
+  return {
+    providers: [
+      // [bug-flow 2] Forwards the browser's uncaught errors and unhandled Promise rejections to the ErrorHandler.
+      provideBrowserGlobalErrorListeners(),
+      // Replace Angular's default ErrorHandler (console.error only) with ours: log + banner (step 2.5).
+      { provide: ErrorHandler, useClass: AppErrorHandler },
+      provideRouter(routes),
+      // Replace the router's default TitleStrategy with ours: tab titles "<page> | Orders UI" + a log line per page.
+      { provide: TitleStrategy, useClass: AppTitleStrategy },
+      // HttpClient for the whole app, with the interceptor chain above.
+      provideHttpClient(withInterceptors(interceptors)),
+      // The level comes from the environment file: 'debug' for ng serve, 'info' for a production build.
+      { provide: LOG_LEVEL, useValue: environment.logLevel },
+      // Step 3.2: the Entra settings (or null), and MSAL's providers only when there are settings.
+      { provide: ENTRA_CONFIG, useValue: entra },
+      ...(entra ? provideMsal(entra) : []),
+    ],
+  };
+}

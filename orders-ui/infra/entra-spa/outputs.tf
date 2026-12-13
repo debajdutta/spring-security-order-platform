@@ -20,20 +20,19 @@ output "api_scopes" {
   value       = local.api_scopes
 }
 
-# The Angular app's settings, written next to its other environment files. Git-ignored (IDs stay out of the repo);
-# the app reads it from step 3.2 on. Re-written on every apply; never edit it by hand.
+# The Angular app's settings (step 3.2), as public/entra.json: `ng serve` serves it and `ng build` copies it into
+# dist/, and main.ts fetches it before Angular starts ("runtime configuration": one build, any registration).
+# Git-ignored, so the IDs stay out of the repo. Re-written on every apply; never edit it by hand.
+# (Step 3.1 wrote src/environments/entra.local.ts instead; changing the filename makes Terraform replace the file.)
 resource "local_file" "angular_config" {
-  filename        = "${path.module}/../../src/environments/entra.local.ts"
+  filename        = "${path.module}/../../public/entra.json"
   file_permission = "0600"
-  content         = <<-EOT
-    // Written by Terraform (infra/entra-spa/outputs.tf). Git-ignored: don't commit, don't edit by hand.
-    // Re-run `terraform apply` in infra/entra-spa to regenerate it.
-    export const entraConfig = {
-      tenantId: '${var.tenant_id}',
-      clientId: '${azuread_application.orders_ui.client_id}',
-      authority: '${local.authority}',
-      redirectUri: '${var.redirect_uri}',
-      apiScopes: ['${local.api_scopes[0]}', '${local.api_scopes[1]}'],
-    } as const;
-  EOT
+  content = jsonencode({
+    tenantId              = var.tenant_id
+    clientId              = azuread_application.orders_ui.client_id
+    authority             = local.authority
+    redirectUri           = var.redirect_uri
+    postLogoutRedirectUri = var.redirect_uri
+    apiScopes             = local.api_scopes
+  })
 }

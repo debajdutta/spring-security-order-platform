@@ -22,8 +22,8 @@ The plan creates **4 things in Entra plus 1 local file**, and changes nothing th
    in to it.
 4. **Admin consent** for those permissions: "the admin already said yes", so test users never see an "Allow this app?"
    prompt.
-5. **On your Mac:** `src/environments/entra.local.ts` with the tenant ID, the new client ID and the API scopes, for the
-   Angular app (git-ignored).
+5. **On your Mac:** `public/entra.json` with the tenant ID, the new client ID, the redirect URI and the API scopes, for
+   the Angular app (git-ignored; step 3.1 wrote `src/environments/entra.local.ts`, replaced in 3.2).
 
 **Only looked up, never changed:** the order API (`ssop-order-service-api`) and its scopes; the roles
 (`Orders.Reader/Writer/Admin`) and the users' role assignments; the Postman and batch apps; the platform's Terraform;
@@ -40,7 +40,7 @@ The UI app never sets `aud`, and it gets no roles of its own. Each piece comes f
 | **Consent** | UI team (this folder) | `azuread_service_principal_delegated_permission_grant.orders_ui_api` | The admin approved that request for all users |
 | **`aud`** | **Entra**, at sign-in | decided by the scope the app asks for: `api://<API client ID>/Orders.Read …` names the resource | The token is **for the order API**; order-service rejects any other `aud` (401) |
 
-At sign-in (step 3.2) MSAL asks for the scopes in `entra.local.ts`. Entra checks the app may ask (permission +
+At sign-in (step 3.2) MSAL asks for the scopes in `public/entra.json`. Entra checks the app may ask (permission +
 consent) and that the user signed in, then issues a token **for the API**:
 
 ```json
@@ -71,11 +71,11 @@ order-service: checks aud, then scope AND role
 | Resource | Name / value | Why |
 |---|---|---|
 | App registration | `ssop-orders-ui` (`<name_prefix>-orders-ui`), single tenant, you as owner | The UI's client ID; order-service logs it as `client=...` |
-| Platform | **Single-page application**, redirect URI `http://localhost:4200/` | The browser redeems the code itself with PKCE and no secret; only SPA redirect URIs get the CORS-enabled token endpoint for that |
+| Platform | **Single-page application**, redirect URI `http://localhost:4200/redirect` (MSAL Browser v5's redirect bridge page; `/` until step 3.2) | The browser redeems the code itself with PKCE and no secret; only SPA redirect URIs get the CORS-enabled token endpoint for that |
 | API permissions (delegated) | `Orders.Read`, `Orders.Write` on `ssop-order-service-api`; Microsoft Graph `openid`, `profile`, `offline_access` | Same set as the Postman client; `offline_access` lets MSAL renew tokens silently |
 | Service principal | for `ssop-orders-ui` (Enterprise applications) | Needed for consent and sign-in |
 | Admin consent | 2 delegated grants (API scopes; OpenID scopes) | "Granted for <tenant>": no consent prompt |
-| Local file | `../../src/environments/entra.local.ts` (git-ignored, mode 0600) | Tenant ID, client ID, authority, redirect URI and API scopes for the Angular app (read from step 3.2) |
+| Local file | `../../public/entra.json` (git-ignored, mode 0600) | Tenant ID, client ID, authority, redirect URIs and API scopes; the app fetches it at start-up (step 3.2) |
 
 **Not touched:** the API registration, scopes, app roles, test users and their role assignments, the Postman and
 batch clients, the platform's Terraform state, order-service.
@@ -128,11 +128,11 @@ terraform output        # orders_ui_client_id, authority, api_scopes
 ## Verify
 
 - Entra admin center → **App registrations** → **ssop-orders-ui**:
-  - **Authentication**: platform *Single-page application*, redirect URI `http://localhost:4200/`.
+  - **Authentication**: platform *Single-page application*, redirect URI `http://localhost:4200/redirect`.
   - **API permissions**: `Orders.Read`, `Orders.Write` (ssop-order-service-api), `openid`, `profile`,
     `offline_access` (Microsoft Graph), each with a green check **Granted for <your tenant>**.
 - **Enterprise applications** → **ssop-orders-ui** exists.
-- `src/environments/entra.local.ts` exists in the Angular project, and `git status` doesn't list it.
+- `public/entra.json` exists in the Angular project, and `git status` doesn't list it.
 
 ## Troubleshooting
 

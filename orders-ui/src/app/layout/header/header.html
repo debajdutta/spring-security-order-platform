@@ -10,7 +10,11 @@
         routerLinkActive="active"          add the CSS class 'active' while the URL matches this link
         [routerLinkActiveOptions]="..."    exact: true, so /orders is not also active on /orders/new
       -->
-      <a [routerLink]="link.path" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
+      <a
+        [routerLink]="link.path"
+        routerLinkActive="active"
+        [routerLinkActiveOptions]="{ exact: true }"
+      >
         {{ link.label }}
       </a>
     }
@@ -30,4 +34,15 @@
   >
     order-service: {{ health.status() }}
   </button>
+
+  <!-- Step 3.2: who is signed in. Hidden when there's no entra.json (dev-token-only mode). -->
+  @if (auth.configured) {
+    @if (auth.account(); as account) {
+      <a class="user" routerLink="/login" title="Signed in: open the Sign in page">{{
+        account.name
+      }}</a>
+    } @else {
+      <a class="user" routerLink="/login">Sign in</a>
+    }
+  }
 </header>

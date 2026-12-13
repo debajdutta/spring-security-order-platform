@@ -56,3 +56,14 @@
     background: #991b1b; // red
   }
 }
+
+// Step 3.2: the signed-in user's name (or "Sign in"), right of the badge.
+.user {
+  color: #d1d5db;
+  text-decoration: none;
+
+  &:hover {
+    color: #fff;
+    text-decoration: underline;
+  }
+}

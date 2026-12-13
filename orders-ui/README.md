@@ -111,8 +111,8 @@ app and the tests, then commit.
 | 2.4 | Error messages for every call | An error interceptor, Problem Details | ✅ |
 | 2.5 | A global `ErrorHandler` for bugs nobody caught | Replacing `ErrorHandler`, uncaught errors and Promise rejections | ✅ |
 | 3.1 | The app's own Entra registration (Terraform, `infra/entra-spa`) | SPA platform, PKCE, delegated scopes, admin consent, two teams' Terraform | ✅ |
-| 3.2 | MSAL Angular and a `/login` page (Sign in with Microsoft) | MSAL configuration, redirect flow, signed-in account | next |
-| 3.3 | Guard the pages, MSAL's token interceptor, sign-out | Route guards, protected resource map | |
+| 3.2 | MSAL Angular and a `/login` page (Sign in with Microsoft) | Runtime config, MSAL providers, redirect flow + redirect bridge, ID vs access token | ✅ |
+| 3.3 | Guard the pages, MSAL's token interceptor | Route guards, protected resource map | next |
 | 3.4 | Remove the pasted-token pieces; tests | | |
 | 3b (optional) | Also sign in with the platform's own auth-server (a choice on `/login`) | A generic OIDC client, two issuers | |
 | 4 | Tests for steps 2 and 3 | Testing components, forms, guards | |
@@ -1498,6 +1498,9 @@ consent; Entra sets `aud` from the scope the app asks for, `api://<API client ID
 
 **Files**
 
+> **Changed in 3.2:** the redirect URI is now `http://localhost:4200/redirect` (MSAL Browser v5's redirect bridge
+> page) and Terraform writes `public/entra.json` instead of `src/environments/entra.local.ts`. See 3.2 for why.
+
 | File | What to look at |
 |---|---|
 | `infra/entra-spa/versions.tf` | `azuread ~> 3.10`, `local ~> 2.5` (same as the platform); provider signs in with your `az login` session |
@@ -1551,6 +1554,133 @@ terraform plan                                         # No changes.
 
 ```bash
 git add -A && git commit -m "3.1 entra spa registration with terraform"
+```
+
+---
+
+## 3.2 Sign in with Microsoft: MSAL Angular and a `/login` page
+
+**What and why.** The app now signs users in with their Entra account (Authorization Code + PKCE, done by MSAL)
+instead of a token pasted from Postman. This step only does the **sign-in**: the header shows who is signed in,
+and `/login` compares the **ID token** with the **access token** for order-service. API calls still use the dev
+token; step 3.3 lets MSAL attach its token to them.
+
+**Versions.** MSAL Angular **v5** (`@azure/msal-angular@5.3`) is the line for Angular 19–21; v6 needs Angular 22.
+It wraps MSAL Browser **v5** (`@azure/msal-browser@5`), which brings one new piece: the **redirect bridge** (below).
+
+**Two changes to step 3.1's Terraform** (the UI team's own registration, so no coordination with the backend team):
+
+| Change | Why |
+|---|---|
+| Redirect URI `http://localhost:4200/` → `http://localhost:4200/redirect` | MSAL Browser v5 sends Entra's answer to a small "redirect bridge" page, which hands it back to the app. The registered URI must match MSAL's `redirectUri` exactly |
+| Write `public/entra.json` instead of `src/environments/entra.local.ts` | The test build uses the *development* configuration too, so an angular.json `fileReplacements` swap would break `ng test` and fresh clones (missing file). A JSON file fetched at start-up is optional: no file → no sign-in, the dev token still works. And one build works with any registration ("runtime configuration") |
+
+### How a sign-in flows (search the code for `[login-flow`)
+
+```
+[1] main.ts            fetch /entra.json (missing → null) → bootstrapApplication(App, createAppConfig(entra))
+[2] app.config.ts      entra ? provideMsal(entra) : nothing      (MSAL_INSTANCE, MsalService, MsalBroadcastService)
+[3] /login             "Sign in with Microsoft" → Auth.signIn() → loginRedirect({ scopes: Orders.Read, Orders.Write })
+                       ↳ MSAL makes a PKCE verifier + challenge, stores state/nonce in sessionStorage, and sends the
+                         browser to login.microsoftonline.com/<tenant>/oauth2/v2.0/authorize?...&code_challenge=...
+      … the user signs in at Microsoft …
+[4] /redirect          Entra sends the browser back with ?code=…  → broadcastResponseToMainFrame() keeps the answer in
+                       sessionStorage and navigates back to /login (App skips its start-up work on this page)
+[5] App.ngOnInit       Auth.start() → handleRedirectObservable(): MSAL redeems code + verifier at /token (CORS, no
+                       secret), validates the ID token, caches ID, access and refresh tokens → inProgress$ = None →
+                       Auth reads the account → header shows the name
+[6] /login             "Compare ID token and access token" → acquireTokenSilent (cache, or refresh token) → claims table
+```
+
+### Files
+
+| File | Change | What to look at |
+|---|---|---|
+| `package.json` | changed | `@azure/msal-browser` ^5.31, `@azure/msal-angular` ~5.3 |
+| `src/main.ts` | changed | Loads the config first, then bootstraps ([login-flow 1]) |
+| `src/app/core/auth/entra-config.ts` | new | `EntraConfig`, `ENTRA_CONFIG` token (default null), `loadEntraConfig()` (never throws), a type guard |
+| `src/app/core/auth/msal.ts` | new | `provideMsal()`: the providers; `createMsalInstance()`: `redirectUri`, sessionStorage cache, MSAL logs without personal data |
+| `src/app/core/auth/auth.ts` | new | The app's sign-in service: signals `account`, `signedIn`, `idTokenClaims`, `lastError`; `start()`, `signIn()`, `signOut()`, `accessToken()`. Pages never touch MsalService |
+| `src/app/core/auth/jwt.ts` | new | `decodeJwtClaims()` for display (UTF-8 safe; no signature check) |
+| `src/app/features/redirect/redirect.ts` | new | The redirect bridge page ([login-flow 4]) |
+| `src/app/features/login/*` | new | Not configured / signed out / signed in; the claims comparison table |
+| `src/app/app.config.ts` | changed | `appConfig` constant → `createAppConfig(entra)`; adds `ENTRA_CONFIG` and, only with a config, MSAL |
+| `src/app/app.routes.ts` | changed | `login` (lazy), `redirect` (not lazy, never guarded) |
+| `src/app/app.ts` | changed | Skips start-up on `/redirect`; calls `auth.start()` |
+| `src/app/layout/header/*` | changed | "Sign in" or the user's name on the right (only when configured) |
+| `angular.json` | changed | Initial bundle warning 500 kB → 700 kB: MSAL adds about 250 kB |
+| `infra/entra-spa/variables.tf`, `outputs.tf`, `.tfvars.example` | changed | The two Terraform changes above |
+| `.gitignore` | changed | `/public/entra.json` |
+| specs | new/changed | `entra-config`, `jwt`, `auth` (fake MsalService), `login` (fake Auth), `redirect`, `header`, `app`: 98 tests |
+
+### Try it
+
+```bash
+cd ~/Coding/SpringBoot/ssop-angular-spa/orders-ui
+npm install @azure/msal-browser@^5.31.2 @azure/msal-angular@~5.3.1   # updates package.json + lock
+
+cd infra/entra-spa
+terraform plan -out spa.tfplan
+#   expect: 1 to add, 1 to change, 1 to destroy
+#   ~ azuread_application.orders_ui    redirect_uris: "http://localhost:4200/" → "http://localhost:4200/redirect"
+#   -/+ local_file.angular_config      filename → ../../public/entra.json (forces replacement; entra.local.ts is deleted)
+#   anything else (a grant, the service principal, the API) → stop and check
+terraform apply spa.tfplan && terraform plan                    # No changes.
+cd ../..
+npm run test:ci                                                 # TOTAL: 98 SUCCESS
+npm start                                                       # restart it: a new file in public/ needs a restart
+```
+
+1. <http://localhost:4200> → header shows **Sign in** at the right. Console: `INFO app Started` (and no "not
+   configured" line).
+2. **Sign in** → **Sign in with Microsoft** → Microsoft's page → sign in as a test user, e.g. Penn (password in the
+   platform's `infra/entra/generated/test-users.txt`) → you're back on `/login`: "Signed in as …", the header shows the name.
+   Console: `INFO auth Redirecting to Microsoft sign-in`, then `INFO auth Signed in (redirect completed)`.
+3. DevTools → **Network**, filter `authorize`: the request has `code_challenge`, `code_challenge_method=S256`,
+   `redirect_uri=http://localhost:4200/redirect`, `scope=… Orders.Read … Orders.Write openid profile offline_access`.
+   Filter `token`: one POST to `/oauth2/v2.0/token` with `grant_type=authorization_code` and `code_verifier`.
+4. **Compare ID token and access token**: `aud` is the SPA's client ID vs the **API's client ID** (a v2 token uses
+   the GUID even though the app asked for `api://<API client ID>/Orders.Read`); `azp` (access token) is the
+   SPA; `azpacr` = `0` (public client); `nonce` only in the ID token; `scp` and `roles` only in the access token.
+5. DevTools → **Application → Session Storage → localhost:4200**: MSAL's cache entries (ID token, access token,
+   refresh token). That's the "tokens in the browser" an interviewer asks about.
+6. **Sign out** → Microsoft signs you out and sends you back; the header shows **Sign in** again.
+7. Who am I / Orders still work with a pasted dev token (unchanged until 3.3).
+
+**Troubleshooting**
+
+| Symptom | Cause / fix |
+|---|---|
+| `/login` says "Sign-in is not configured" | `public/entra.json` missing (run the apply) or `npm start` not restarted |
+| Microsoft shows `AADSTS50011` (redirect URI mismatch) | The registration still has `/`: the Terraform apply didn't run |
+| `interaction_in_progress` in the console | A sign-in was interrupted; close the tab or clear Session Storage, then try again |
+| Back on `/login` but not signed in | Console `ERROR auth Sign-in failed (<code>)`: the code says why (e.g. `access_denied`) |
+
+### How to explain it in an interview
+
+- **Where MSAL fits:** a provider set in `app.config.ts` (older apps: `MsalModule.forRoot` in AppModule); a thin app
+  service (`Auth`) in front of it so pages don't depend on MSAL and tests use a fake. Phase 8 (BFF) only changes
+  that service.
+- **Redirect vs popup:** redirect is the default here (works everywhere, no popup blockers); after the redirect,
+  `handleRedirectObservable()` **must** run on every start, or the sign-in never completes.
+- **The redirect bridge (MSAL Browser v5):** a tiny same-origin page that receives the code and hands it back
+  (sessionStorage for redirects, BroadcastChannel for popups and hidden iframes). It exists because Entra now sends
+  `Cross-Origin-Opener-Policy` headers, which cut the old popup/iframe link. No guard, no API calls, never on a CDN.
+- **Runtime configuration:** settings fetched before bootstrap instead of baked into the build: one artifact for
+  every environment, and IDs out of git. The trade-off is a short wait before the first render.
+- **ID token vs access token:** shown side by side on `/login` (see the interview notes for security and
+  operations).
+- **Cache location:** `sessionStorage` (per tab, cleared on close) rather than `localStorage`; a BFF keeps tokens
+  out of the browser.
+- **Bundle size:** MSAL is about 250 kB; budgets in `angular.json` make that visible in every build.
+
+**Commit**
+
+```bash
+cd ~/Coding/SpringBoot/ssop-angular-spa
+git add -A && git status --short      # public/entra.json and Terraform state must NOT be listed
+git commit -m "3.2 sign in with Microsoft: MSAL Angular, login page, redirect bridge, runtime config"
+git push
 ```
 
 ---
@@ -1611,6 +1741,6 @@ see. DevTools open on **Console** (Verbose on) and **Network**.
 
 | # | Do | Expect |
 |---|---|---|
-| T19 | `npm run test:ci` | `TOTAL: 74 SUCCESS` |
+| T19 | `npm run test:ci` | `TOTAL: 74 SUCCESS` (98 after step 3.2) |
 | T20 | `npm run build` | Builds; "Lazy chunk files" lists the four pages |
 | T21 | 2.5's "Try it": a temporary `throw` in `reload()` | Generic banner + `ERROR errors Unexpected error: Boom (test)` with a stack trace; remove the line afterwards |

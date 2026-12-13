@@ -1,0 +1,71 @@
+<h1>Sign in</h1>
+
+@if (!auth.configured) {
+  <!-- No public/entra.json: Terraform (step 3.1) hasn't written it on this machine. -->
+  <div class="card">
+    <p><strong>Sign-in is not configured on this machine.</strong></p>
+    <p>
+      Run Terraform in <code>infra/entra-spa</code> (step 3.1); it writes
+      <code>public/entra.json</code>. Then restart <code>npm start</code>. Until then, paste a token
+      on <strong>Who am I</strong>.
+    </p>
+  </div>
+} @else {
+  @if (auth.lastError(); as error) {
+    <p class="error" role="alert">{{ error }}</p>
+  }
+
+  @if (auth.account(); as account) {
+    <!-- Signed in: the account comes from the ID token, which MSAL has already validated. -->
+    <div class="card">
+      <p>
+        Signed in as <strong>{{ account.name }}</strong> ({{ account.username }})
+      </p>
+      @if (idTokenExpires(); as expires) {
+        <p class="muted">ID token valid until {{ expires | date: 'mediumTime' }}</p>
+      }
+      <button type="button" (click)="showTokens()">Compare ID token and access token</button>
+      <button type="button" class="secondary" (click)="auth.signOut()">Sign out</button>
+    </div>
+
+    @if (tokenError(); as error) {
+      <p class="error" role="alert">{{ error }}</p>
+    }
+
+    @if (rows(); as rows) {
+      <table class="card claims">
+        <thead>
+          <tr>
+            <th>Claim</th>
+            <th>ID token</th>
+            <th>Access token</th>
+            <th>Why it matters</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of rows; track row.claim) {
+            <tr>
+              <td>
+                <code>{{ row.claim }}</code>
+              </td>
+              <td>{{ row.idToken }}</td>
+              <td>{{ row.accessToken }}</td>
+              <td class="muted">{{ row.why }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <p class="muted">
+        Step 3.2 only shows the access token's claims. API calls still use the dev token until step
+        3.3.
+      </p>
+    }
+  } @else {
+    <div class="card">
+      <p>
+        Sign in with your Entra test user. You'll go to Microsoft's sign-in page and come back here.
+      </p>
+      <button type="button" (click)="auth.signIn()">Sign in with Microsoft</button>
+    </div>
+  }
+}

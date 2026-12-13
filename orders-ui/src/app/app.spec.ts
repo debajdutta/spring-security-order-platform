@@ -61,7 +61,11 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges(); // first change detection runs ngOnInit
 
-    expect(logger.info).toHaveBeenCalledOnceWith('app', 'Started');
+    // Step 3.2: Auth.start() logs too (sign-in not configured in tests), so check "Started" appears exactly once.
+    const started = logger.info.calls
+      .allArgs()
+      .filter(([scope, message]) => scope === 'app' && message === 'Started');
+    expect(started.length).toBe(1);
   });
 
   it('checks order-service health on start and shows "up" in the header', async () => {
@@ -71,6 +75,8 @@ describe('App', () => {
     TestBed.inject(HttpTestingController).expectOne('/actuator/health').flush({ status: 'UP' });
     await fixture.whenStable();
 
-    expect((fixture.nativeElement as HTMLElement).querySelector('.status')?.textContent).toContain('up');
+    expect((fixture.nativeElement as HTMLElement).querySelector('.status')?.textContent).toContain(
+      'up',
+    );
   });
 });

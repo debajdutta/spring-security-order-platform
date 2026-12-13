@@ -12,5 +12,5 @@ variable "name_prefix" {
 variable "redirect_uri" {
   description = "Where Entra sends the browser back after sign-in. Must match MSAL's redirectUri in the Angular app EXACTLY (scheme, host, port, trailing slash)."
   type        = string
-  default     = "http://localhost:4200/"
+  default     = "http://localhost:4200/redirect" # MSAL Browser v5 "redirect bridge" page (step 3.2)
 }
