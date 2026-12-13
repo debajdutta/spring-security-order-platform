@@ -38,4 +38,13 @@ describe('AppTitleStrategy', () => {
 
     expect(logger.info).toHaveBeenCalledWith('router', 'Navigated to /me (Who am I)');
   });
+
+  it('logs the path only: never the query string or fragment (a sign-in code arrives there)', async () => {
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/me?code=SECRET#code=SECRET');
+
+    expect(logger.info).toHaveBeenCalledWith('router', 'Navigated to /me (Who am I)');
+    const logged = logger.info.calls.allArgs().map((args) => args.join(' '));
+    expect(logged.some((line) => line.includes('SECRET'))).toBeFalse();
+  });
 });

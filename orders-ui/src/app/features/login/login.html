@@ -23,7 +23,11 @@
       @if (idTokenExpires(); as expires) {
         <p class="muted">ID token valid until {{ expires | date: 'mediumTime' }}</p>
       }
-      <button type="button" (click)="showTokens()">Compare ID token and access token</button>
+      <!-- A learning tool: development builds only. A production client shouldn't read access tokens (they belong to
+           the API) or show them. -->
+      @if (tokenTools) {
+        <button type="button" (click)="showTokens()">Compare ID token and access token</button>
+      }
       <button type="button" class="secondary" (click)="auth.signOut()">Sign out</button>
     </div>
 

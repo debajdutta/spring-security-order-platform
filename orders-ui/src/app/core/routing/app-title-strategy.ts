@@ -21,6 +21,9 @@ export class AppTitleStrategy extends TitleStrategy {
     // buildTitle() (inherited) finds the `title` of the deepest active route in app.routes.ts.
     const pageTitle = this.buildTitle(snapshot);
     this.title.setTitle(pageTitle ? `${pageTitle} | Orders UI` : 'Orders UI');
-    this.logger.info('router', `Navigated to ${snapshot.url} (${pageTitle ?? 'no title'})`);
+    // Path only: the query string and #fragment can carry secrets. Entra's answer arrives as
+    // /redirect#code=...&state=... (step 3.2), and a sign-in code must never end up in a log.
+    const path = snapshot.url.split(/[?#]/)[0];
+    this.logger.info('router', `Navigated to ${path} (${pageTitle ?? 'no title'})`);
   }
 }

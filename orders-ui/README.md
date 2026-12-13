@@ -115,8 +115,8 @@ app and the tests, then commit.
 | 3.3 | Guard the pages, MSAL's token interceptor; the complete sign-in → API flow | Functional guards, class interceptors via `withInterceptorsFromDi`, protected resource map | ✅ |
 | 3.4 | Login page first, sign-out lands on `/login`; remove the pasted-token pieces; tests | Guards returning a `UrlTree`, `withComponentInputBinding`, open-redirect check, post-logout redirect, deleting code safely | ✅ |
 | 3b (optional) | Also sign in with the platform's own auth-server (a choice on `/login`) | A generic OIDC client, two issuers | |
-| 3.5 | Security review of the client | Open redirects (parse, don't string-match), secrets in logs, dev-only tools, production checklist | next |
-| 4 | Tests for steps 2 and 3 | Testing components, forms, guards | |
+| 3.5 | Security review of the client | Open redirects (parse, don't string-match), secrets in logs, dev-only tools, production checklist | ✅ |
+| 4 | Tests for steps 2 and 3 | Testing components, forms, guards | next |
 | 5 | Demo with Penn, Paige and Noah | | |
 
 ---
@@ -1702,8 +1702,8 @@ Without `public/entra.json` everything behaves as in step 2 (no guard check, pas
 
 ### The complete flow: from "open Orders" to the table on screen, and sign-out
 
-Kept up to date with the code (last change: step 3.4: login page first, the dev token is gone, sign-out lands on
-`/login`).
+Kept up to date with the code (last changes: step 3.4: login page first, the dev token is gone, sign-out lands on
+`/login`; step 3.5: `safeReturnUrl` compares origins, and the navigation log never shows the `#code=`).
 Search the code for `[login-flow` (3.2) and `[api-flow` (3.3); `[list-flow` (2.2), `[error-flow` (2.4) and
 `[me-flow` are the parts you already know.
 
@@ -1964,6 +1964,108 @@ git push
 
 ---
 
+## 3.5 Security review of the client
+
+**What and why.** Before merging the side track, a pass over the whole client with one question: what could leak
+(tokens, sign-in codes, personal data) or send users somewhere they shouldn't go? A SPA can't *enforce* anything
+(anyone can change its code; order-service does the enforcing), but it must not leak. Two real issues came out of
+it, both fixed here with tests, plus one hardening change.
+
+### Finding 1: the open-redirect check from 3.4 could be bypassed
+
+3.4's `safeReturnUrl()` used string rules: "starts with one `/`, not `//` or `/\`". Testing tricky inputs:
+
+| `returnUrl` | 3.4 string check | Where the browser actually goes |
+|---|---|---|
+| `//evil.example` | rejected | evil.example |
+| `/\evil.example` | rejected | evil.example (`\` is read as `/`) |
+| `/<tab>/evil.example` | **accepted** | **evil.example**: URL parsers silently delete tabs and line breaks → `//evil.example` |
+| `/<newline>/evil.example` | **accepted** | **evil.example** |
+
+**Fix:** don't guess how the browser reads a string; ask its parser. `new URL(value, location.origin)` and accept it
+only if `.origin === location.origin`; return `pathname + search + hash`, else `/orders`.
+
+Why the Angular router doesn't save us: `router.navigateByUrl()` can't leave the app, but here **MSAL** does a
+full-page navigation to `redirectStartPage` after sign-in, which bypasses the router.
+
+### Finding 2: the sign-in code appeared in the console log
+
+`AppTitleStrategy` (step 1.5) logged the full URL of every page. On the redirect bridge that's
+`/redirect#code=…&state=…`, so the **authorization code** was logged:
+
+```
+INFO  router     Navigated to /redirect#code=SECRET-CODE-123&state=xyz (Signing in)      ← before
+INFO  router     Navigated to /redirect (Signing in)                                       ← after
+```
+
+The code is one-time and useless without the PKCE verifier, but codes and tokens don't belong in logs (logs end up
+in monitoring tools, tickets and screenshots). **Fix:** log the path only (drop `?query` and `#fragment`).
+
+### Hardening: the token table on `/login` is development-only
+
+Reading and showing access tokens is a learning tool, not something a real client does (the access token belongs to
+the API). The **Compare ID token and access token** button now shows only when `environment.production` is false.
+
+### Checked and fine
+
+PKCE (S256), public client with no secret · MSAL cache in sessionStorage · token only to `/api/v1/*` (tested with
+the real `MsalInterceptor`) · only `{{ }}` interpolation: no `innerHTML`, `bypassSecurityTrust…` or `eval` · no
+tokens, codes or personal data in log lines; the logging interceptor runs before MSAL adds the header; MSAL
+`piiLoggingEnabled: false` · `entra.json` holds no secrets · the guard is UX, order-service enforces every rule ·
+error messages are sentences, bugs show a generic banner · `npm audit`: 0 vulnerabilities · Angular 21.2.27
+includes the CVE-2025-66035 fix.
+
+### Before production (not needed on localhost)
+
+HTTPS + HSTS · a strict Content Security Policy (`script-src 'self'`, `frame-ancestors 'none'`, Trusted Types) ·
+`Cache-Control: no-store` and no COOP header on `/redirect` · dependency scanning (Dependabot/Renovate) · a BFF
+(phase 8) when the data matters.
+
+### Files
+
+| File | Change | What to look at |
+|---|---|---|
+| `src/app/core/auth/return-url.ts` | changed | Parse with `new URL(value, origin)`, compare origins; comment explains the tab/newline trick |
+| `src/app/core/auth/return-url.spec.ts` | changed | Attacks: `https:`, `//`, `/\`, tab, newline, `javascript:`; encoded slashes stay a local path |
+| `src/app/core/routing/app-title-strategy.ts` | changed | `snapshot.url.split(/[?#]/)[0]`: path only |
+| `src/app/core/routing/app-title-strategy.spec.ts` | changed | Navigates to `/me?code=SECRET#code=SECRET`; asserts nothing secret is logged |
+| `src/app/features/login/login.ts`, `login.html` | changed | `tokenTools = !environment.production` around the compare button |
+
+### Try it
+
+```bash
+cd ~/Coding/SpringBoot/ssop-angular-spa/orders-ui
+npm run test:ci          # TOTAL: 103 SUCCESS
+npm start
+```
+
+1. Console (DevTools), then sign in: the `router` lines show `Navigated to /redirect (Signing in)`, no `#code=`.
+2. Sign out, then open `http://localhost:4200/login?returnUrl=/%09/example.com` (`%09` = tab) and sign in: you
+   land on **/orders**, not example.com. (With 3.4's check you'd have ended on example.com.)
+3. `npm run build` and serve `dist/` (or trust the code): no **Compare** button in a production build.
+
+### How to explain it in an interview
+
+- **Open redirects:** a return URL is user input; validate the *parsed* URL (same origin), not the string. URL
+  parsers drop tabs/newlines and read `\` as `/`. The router can't leave the app, but full-page redirects can.
+- **Secrets in logs:** URLs carry secrets (OAuth codes, `state`, sometimes tokens); log paths, status, timing and a
+  correlation ID, never full URLs or headers.
+- **Reviews find things:** both bugs passed code reading and tests; they were found by asking "what could leak?"
+  and trying hostile inputs. Fixes came with tests so they stay fixed.
+- **Production hardening** is a checklist: CSP, HTTPS/HSTS, caching rules for auth pages, dependency scanning, BFF.
+- Full checklist with risks and answers: the interview notes' *Browser App (SPA) Security Checklist*.
+
+**Commit**
+
+```bash
+cd ~/Coding/SpringBoot/ssop-angular-spa
+git add -A && git status --short      # 6 changed files + README; no public/entra.json, no *.tfstate
+git commit -m "3.5 security review: open-redirect check by parsing, no sign-in code in logs, token table dev-only"
+git push
+```
+
+---
+
 ## Manual test checklist (end of step 2)
 
 Run these in order after step 2 (and again after each later step). Each line says what to do and what you should
@@ -2020,6 +2122,6 @@ see. DevTools open on **Console** (Verbose on) and **Network**.
 
 | # | Do | Expect |
 |---|---|---|
-| T19 | `npm run test:ci` | `TOTAL: 74 SUCCESS` (98 after step 3.2, 106 after 3.3, 101 after 3.4) |
+| T19 | `npm run test:ci` | `TOTAL: 74 SUCCESS` (98 after step 3.2, 106 after 3.3, 101 after 3.4, 103 after 3.5) |
 | T20 | `npm run build` | Builds; "Lazy chunk files" lists the four pages |
 | T21 | 2.5's "Try it": a temporary `throw` in `reload()` | Generic banner + `ERROR errors Unexpected error: Boom (test)` with a stack trace; remove the line afterwards |

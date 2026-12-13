@@ -1,5 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { environment } from '../../../environments/environment';
 import { Auth } from '../../core/auth/auth';
 import { decodeJwtClaims } from '../../core/auth/jwt';
 
@@ -38,6 +39,12 @@ const CLAIMS: { claim: string; why: string }[] = [
 })
 export class Login {
   protected readonly auth = inject(Auth);
+
+  /**
+   * The ID vs access token table is a learning tool, so it's shown in development builds only (environment.production
+   * is true in a production build, so the button stays hidden there). The access token belongs to the API.
+   */
+  protected readonly tokenTools = !environment.production;
 
   /**
    * Step 3.4: the page the guard stopped, from /login?returnUrl=/orders. withComponentInputBinding() (app.config.ts)
