@@ -1,0 +1,43 @@
+.card {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+table.card {
+  border-collapse: separate;
+  width: 100%;
+
+  th {
+    text-align: left;
+    width: 120px;
+    padding: 6px 12px 6px 0;
+    color: #6b7280;
+    font-weight: 500;
+  }
+
+  td {
+    padding: 6px 0;
+  }
+}
+
+.pill {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1e40af;
+  font-size: 0.85rem;
+}
+
+.error {
+  color: #991b1b;
+}
+
+.expired {
+  color: #991b1b;
+  font-weight: 600;
+}

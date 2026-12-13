@@ -1,0 +1,82 @@
+<!--
+  New order form. "[form-flow N]" comments mark the path of one submit (see order-create.ts and the README).
+
+  Reactive Forms bindings used here:
+    [formGroup]="form"          connects this <form> to the FormGroup defined in the class
+    formControlName="product"   connects one input to one control in that group (by name)
+    (ngSubmit)="submit()"       runs on the Create button or Enter; Angular also stops the browser's page reload
+-->
+<h2>New order</h2>
+
+<!-- [form-flow 1] The user types; each formControlName input updates its control and re-runs its validators. -->
+<form class="card" [formGroup]="form" (ngSubmit)="submit()">
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  <div class="field">
+    <!-- for/id link the label to the input: clicking the label focuses the field; screen readers read it. -->
+    <label for="customerName">{{ labels.customerName }}</label>
+    <input id="customerName" formControlName="customerName" maxlength="100" autocomplete="off" />
+    <!-- [form-flow 6] The message for this field, if any (errorFor() in order-create.ts). -->
+    @if (errorFor('customerName'); as e) {
+      <small class="field-error">{{ e }}</small>
+    }
+  </div>
+
+  <div class="field">
+    <label for="product">{{ labels.product }}</label>
+    <input id="product" formControlName="product" maxlength="100" autocomplete="off" />
+    @if (errorFor('product'); as e) {
+      <small class="field-error">{{ e }}</small>
+    }
+  </div>
+
+  <div class="row">
+    <div class="field">
+      <label for="quantity">{{ labels.quantity }}</label>
+      <!-- type="number": the control gets a number (or null when empty), not a string. -->
+      <input id="quantity" type="number" formControlName="quantity" min="1" max="10000" step="1" />
+      @if (errorFor('quantity'); as e) {
+        <small class="field-error">{{ e }}</small>
+      }
+    </div>
+
+    <div class="field">
+      <label for="unitPrice">{{ labels.unitPrice }}</label>
+      <input id="unitPrice" type="number" formControlName="unitPrice" min="0.01" step="0.01" />
+      @if (errorFor('unitPrice'); as e) {
+        <small class="field-error">{{ e }}</small>
+      }
+    </div>
+
+    <div class="field">
+      <label for="region">{{ labels.region }}</label>
+      <!-- [ngValue] puts the real value into the control (null for "not chosen", 'EU'...); value="..." would always give a string. -->
+      <select id="region" formControlName="region">
+        <option [ngValue]="null" disabled>Choose…</option>
+        @for (r of regions; track r) {
+          <option [ngValue]="r">{{ r }}</option>
+        }
+      </select>
+      @if (errorFor('region'); as e) {
+        <small class="field-error">{{ e }}</small>
+      }
+    </div>
+  </div>
+
+  <p class="hint">
+    You can only create orders in regions you were granted, and only as a Writer or Admin: see
+    <a routerLink="/me">Who am I</a>.
+  </p>
+
+  <div class="actions">
+    <!--
+      [disabled]="saving()": one click = one order. type="submit" triggers (ngSubmit) on the form.
+      The button stays enabled when the form is invalid, so clicking it shows every message (markAllAsTouched).
+    -->
+    <button type="submit" class="primary" [disabled]="saving()">{{ saving() ? 'Creating…' : 'Create order' }}</button>
+    <button type="button" class="secondary" (click)="reset()" [disabled]="saving()">Reset</button>
+    <a routerLink="/orders">Cancel</a>
+  </div>
+</form>
