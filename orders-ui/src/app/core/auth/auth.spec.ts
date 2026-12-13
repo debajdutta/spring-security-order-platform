@@ -24,6 +24,15 @@ describe('Auth', () => {
       expect(() => auth.start()).not.toThrow();
       expect(auth.signedIn()).toBeFalse();
     });
+
+    it('isSignedIn() is false, and signIn()/signOut() do nothing', () => {
+      const auth = TestBed.inject(Auth);
+      let signedIn: boolean | undefined;
+      auth.isSignedIn().subscribe((v) => (signedIn = v));
+      expect(signedIn).toBeFalse();
+      expect(() => auth.signIn('/orders')).not.toThrow();
+      expect(() => auth.signOut()).not.toThrow();
+    });
   });
 
   describe('with MSAL', () => {
@@ -160,6 +169,17 @@ describe('Auth', () => {
         scopes: config.apiScopes,
         account: alice,
       });
+    });
+
+    it('shows an error when the redirect to Microsoft or the sign-out cannot start', () => {
+      msal.loginRedirect.and.returnValue(throwError(() => ({ errorCode: 'interaction_in_progress' })));
+      msal.logoutRedirect.and.returnValue(throwError(() => ({ errorCode: 'network_error' })));
+      const auth = TestBed.inject(Auth);
+
+      auth.signIn();
+      expect(auth.lastError()).toBe('Could not start sign-in (interaction_in_progress)');
+      auth.signOut();
+      expect(auth.lastError()).toBe('Could not sign out (network_error)');
     });
 
     it('accessToken() fails when nobody is signed in', () => {

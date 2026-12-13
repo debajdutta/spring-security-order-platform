@@ -121,4 +121,28 @@ describe('OrderCreate (New order form)', () => {
     expect(message).not.toContain('it needs a scope or role'); // the general sentence isn't repeated
     expect(page.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled).toBeFalse(); // can try again
   });
+
+
+  it('ignores a second click while the first order is still being sent (no double orders)', async () => {
+    fillValidOrder();
+    await submit();
+    await submit(); // impatient user
+
+    httpMock.expectOne('/api/v1/orders').flush(testOrder({ id: 7 }), { status: 201, statusText: 'Created' });
+    await fixture.whenStable();
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('Reset empties the form and clears the error message', async () => {
+    fillValidOrder();
+    await submit();
+    httpMock.expectOne('/api/v1/orders').flush(null, { status: 403, statusText: 'Forbidden' });
+    await fixture.whenStable();
+    expect(page.querySelector('[role=alert]')).toBeTruthy();
+
+    Array.from(page.querySelectorAll('button')).find((b) => b.textContent?.includes('Reset'))!.click();
+    await fixture.whenStable();
+    expect(page.querySelector<HTMLInputElement>('#customerName')!.value).toBe('');
+    expect(page.querySelector('[role=alert]')).toBeNull();
+  });
 });

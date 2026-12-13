@@ -1,7 +1,7 @@
 import { computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { AccountInfo } from '@azure/msal-browser';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { fakeJwt } from '../../../testing/fake-jwt';
 import { Auth } from '../../core/auth/auth';
 import { Login } from './login';
@@ -100,5 +100,33 @@ describe('Login', () => {
     expect(aud.textContent).toContain('spa-client-id');
     expect(aud.textContent).toContain('api://orders');
     expect(text()).toContain('Orders.Read');
+  });
+
+
+  it('says so when no access token can be fetched', async () => {
+    await render(true);
+    auth.account.set({ name: 'Alice Test', username: 'alice@test', idTokenClaims: {} } as AccountInfo);
+    auth.accessToken.and.returnValue(throwError(() => new Error('interaction_required')));
+    await fixture.whenStable();
+
+    button('Compare').click();
+    await fixture.whenStable();
+    expect(text()).toContain('Could not get an access token');
+  });
+
+  it('shows expiry times as clock times, not raw seconds', async () => {
+    await render(true);
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    auth.account.set({ name: 'A', username: 'a', idTokenClaims: { exp } } as unknown as AccountInfo);
+    auth.accessToken.and.returnValue(of(fakeJwt({ exp })));
+    await fixture.whenStable();
+
+    button('Compare').click();
+    await fixture.whenStable();
+    const expRow = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('table.claims tbody tr')).find(
+      (r) => r.querySelector('code')?.textContent === 'exp',
+    )!;
+    expect(expRow.textContent).toContain(new Date(exp * 1000).toLocaleTimeString());
+    expect(expRow.textContent).not.toContain(String(exp));
   });
 });

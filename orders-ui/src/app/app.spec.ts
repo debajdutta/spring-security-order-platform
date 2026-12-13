@@ -93,3 +93,41 @@ describe('App', () => {
     );
   });
 });
+
+/** Step 4: the real route table with a signed-out user: protected pages go to /login, remembering the page. */
+describe('App routes, signed out', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(routes),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        {
+          provide: Auth,
+          // The /login page renders too, so the fake needs what its template reads.
+          useValue: {
+            configured: true,
+            account: signal(null),
+            lastError: signal(null),
+            idTokenClaims: signal(null),
+            isSignedIn: () => of(false),
+          },
+        },
+      ],
+    });
+  });
+
+  for (const page of ['/orders', '/orders/new', '/me']) {
+    it(`${page} → /login?returnUrl=${page}`, async () => {
+      const harness = await RouterTestingHarness.create();
+      await harness.navigateByUrl(page);
+      expect(TestBed.inject(Location).path()).toBe(`/login?returnUrl=${encodeURIComponent(page)}`);
+    });
+  }
+
+  it('/login itself opens without signing in', async () => {
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/login');
+    expect(TestBed.inject(Location).path()).toBe('/login');
+  });
+});

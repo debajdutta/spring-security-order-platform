@@ -17,10 +17,12 @@ import {
   AuthenticationResult,
   InteractionStatus,
   InteractionType,
+  LogLevel,
 } from '@azure/msal-browser';
 import { of } from 'rxjs';
 import { EntraConfig } from './entra-config';
-import { createInterceptorConfig } from './msal';
+import { Logger } from '../logging/logger';
+import { createInterceptorConfig, createMsalInstance } from './msal';
 
 const config: EntraConfig = {
   tenantId: 'tenant',
@@ -115,5 +117,30 @@ describe('MsalInterceptor with our protectedResourceMap', () => {
         .toBeFalse();
     }
     expect(msal.acquireTokenSilent).not.toHaveBeenCalled();
+  });
+});
+
+/** Step 4: the PublicClientApplication settings (creating one sends nothing until initialize()). */
+describe('createMsalInstance', () => {
+  it('uses the redirect bridge, sessionStorage, and never logs personal data', () => {
+    const logger = jasmine.createSpyObj<Logger>('Logger', ['debug', 'info', 'warn', 'error']);
+    const settings = createMsalInstance(config, logger).getConfiguration();
+
+    expect(settings.auth.clientId).toBe('client');
+    expect(settings.auth.redirectUri).toBe('http://localhost:4200/redirect');
+    expect(settings.cache.cacheLocation).toBe('sessionStorage');
+    expect(settings.system.loggerOptions.piiLoggingEnabled).toBeFalse();
+  });
+
+  it('forwards MSAL errors and warnings to our Logger, and drops messages flagged as personal data', () => {
+    const logger = jasmine.createSpyObj<Logger>('Logger', ['debug', 'info', 'warn', 'error']);
+    const callback = createMsalInstance(config, logger).getConfiguration().system.loggerOptions.loggerCallback!;
+
+    callback(LogLevel.Error, 'token request failed', false);
+    callback(LogLevel.Warning, 'cache is old', false);
+    callback(LogLevel.Warning, 'user alice@example.com', true);
+
+    expect(logger.error).toHaveBeenCalledOnceWith('msal', 'token request failed');
+    expect(logger.warn).toHaveBeenCalledOnceWith('msal', 'cache is old');
   });
 });

@@ -116,7 +116,7 @@ app and the tests, then commit.
 | 3.4 | Login page first, sign-out lands on `/login`; remove the pasted-token pieces; tests | Guards returning a `UrlTree`, `withComponentInputBinding`, open-redirect check, post-logout redirect, deleting code safely | ✅ |
 | 3b (optional) | Also sign in with the platform's own auth-server (a choice on `/login`) | A generic OIDC client, two issuers | |
 | 3.5 | Security review of the client | Open redirects (parse, don't string-match), secrets in logs, dev-only tools, production checklist | ✅ |
-| 4 | Tests for steps 2 and 3 | Testing components, forms, guards | next |
+| 4 | Tests for steps 2 and 3; manual test checklist with real sign-in | Coverage, testing error paths, guards with the real route table, MSAL settings | ✅ |
 | 5 | Demo with Penn, Paige and Noah | | |
 
 ---
@@ -2066,62 +2066,150 @@ git push
 
 ---
 
-## Manual test checklist (end of step 2)
+## 4. Tests for steps 2 and 3, and the manual checklist
 
-Run these in order after step 2 (and again after each later step). Each line says what to do and what you should
-see. DevTools open on **Console** (Verbose on) and **Network**.
+**What and why.** Every step added its own tests, so step 4 is a check of what's missing, not a rewrite: run the
+tests with coverage, read the uncovered lines, and add tests where a real behaviour was untested. What unit tests
+can't cover (a real Entra sign-in, real tokens, order-service's rules) goes into the manual checklist below.
+
+**Coverage before → after** (`npm run test:coverage`, then open `coverage/orders-ui/index.html`):
+
+| | Before (3.5) | After (4) |
+|---|---|---|
+| Tests | 103 | **116** |
+| Statements | 94.9 % | **97.9 %** |
+| Branches | 86.7 % | **90.9 %** |
+| Functions | 89.0 % | **95.5 %** |
+| Lines | 95.2 % | **98.4 %** |
+
+Coverage is a map, not a goal: the point was the specific gaps it showed.
+
+### What was added
+
+| Spec | New tests | Why it matters |
+|---|---|---|
+| `msal.spec.ts` | `createMsalInstance()`: redirect bridge URI, **sessionStorage**, `piiLoggingEnabled: false`; the logger callback forwards errors and warnings and **drops messages flagged as personal data** | Security settings were untested (11 % coverage) |
+| `auth.spec.ts` | Not configured: `isSignedIn()` false, `signIn`/`signOut` do nothing; redirect or sign-out can't start → error code shown | Failure paths users actually hit (`interaction_in_progress`) |
+| `login.spec.ts` | Access token can't be fetched → message; `exp` shown as a clock time, not raw seconds | Error path + formatting |
+| `order-create.spec.ts` | A second click while sending is ignored (**no double orders**); **Reset** clears the form and the error | Classic form bugs |
+| `error-interceptor.spec.ts` | A non-HTTP error (a bug in a later interceptor) passes through unchanged, and isn't reported to the banner | Only HTTP errors are converted |
+| `app.spec.ts` | The **real route table** with a signed-out user: `/orders`, `/orders/new`, `/me` → `/login?returnUrl=…`; `/login` opens | Guard + routes together, not just the guard function |
+
+### The test kit at a glance (how each layer is tested)
+
+| Layer | Tool | Example |
+|---|---|---|
+| Pure functions | Plain Jasmine | `safeReturnUrl`, `decodeJwtClaims`, `isEntraConfig`, validators |
+| Services with HTTP | `provideHttpClientTesting()` + `HttpTestingController` | `OrderApi`, `MeApi`, `BackendHealth` |
+| Interceptors | Real `HttpClient` + interceptor + controller | logging, error, the **real** `MsalInterceptor` with our map |
+| Components | `TestBed.createComponent`, DOM queries, `await whenStable()` | order list, create form, Who am I, login |
+| Routing | `RouterTestingHarness` with the real `routes` | redirects, lazy pages, guards, titles |
+| Guards | `TestBed.runInInjectionContext(() => guard(route, state))` | `signedInGuard` |
+| MSAL | Fakes of `MsalService` / `MsalBroadcastService`, or a fake `Auth` | `auth.spec.ts`, `login.spec.ts` |
+| Global error handling | `rethrowApplicationErrors: false` | `AppErrorHandler` |
+
+Not unit-tested on purpose: a real sign-in at Microsoft, real tokens, order-service's rules. Those are the
+checklist below (and step 5's demo).
+
+### Try it
+
+```bash
+cd ~/Coding/SpringBoot/ssop-angular-spa/orders-ui
+npm run test:ci          # TOTAL: 116 SUCCESS
+npm run test:coverage    # then open coverage/orders-ui/index.html (git-ignored)
+```
+
+### How to explain it in an interview
+
+- **What do you test in an Angular app?** Behaviour per layer (table above): pure logic, services against a fake
+  backend, components through the DOM, routes with the real table, and failure paths, not only the happy path.
+- **How do you test code that depends on MSAL?** Put MSAL behind your own service and fake that; test the MSAL
+  settings themselves, and the real `MsalInterceptor` with a fake `MsalService`.
+- **Coverage:** useful to find untested behaviour; ~90 % branches here. Chasing 100 % tends to produce tests of
+  framework code, not of your rules.
+- **What can't unit tests prove?** That the real IdP, tokens and API agree. That's a manual or end-to-end test
+  (Playwright/Cypress) against a test tenant.
+
+**Commit**
+
+```bash
+cd ~/Coding/SpringBoot/ssop-angular-spa
+git add -A && git status --short      # 6 spec files + README; no coverage/, no public/entra.json
+git commit -m "4 tests: error paths, MSAL settings, guarded routes; manual checklist with real sign-in"
+git push
+```
+
+---
+
+## Manual test checklist (end of step 4)
+
+Run these after a change to sign-in, routing or the API calls. Each line says what to do and what you should see.
+DevTools open on **Console** (Verbose on) and **Network** (Preserve log on). Use a **separate Chrome profile or a
+private window per test user**, so Microsoft's account picker shows only that user.
 
 **Setup (once)**
 
 | # | Do | Expect |
 |---|---|---|
 | S1 | Terminal 1: `cd <platform repo>/order-service && SPRING_PROFILES_ACTIVE=entra ./start.sh --skip-tests` | `Started OrderServiceApplication` |
-| S2 | Terminal 2: `cd orders-ui && npm start` (from the repository root); open <http://localhost:4200> | Badge **order-service: up** (green) |
-| S3 | Postman, order-service collection, Entra folders: get an access token for **Penn**, **Paige** and **Noah** (Authorization → Get New Access Token → copy) | Three `eyJ...` strings (they expire after about an hour) |
-| S4 | Postman as **Ada** (admin): `PUT /api/v1/admin/region-grants/entra:<penn oid>` body `{"regions":["EU"]}`, and the same for Paige with `["US"]`. Get each `oid` from **Who am I** (T2 below) first | 200; skip if already granted |
+| S2 | `orders-ui/infra/entra-spa`: `terraform plan` | `No changes.` (`public/entra.json` exists) |
+| S3 | Terminal 2: `cd orders-ui && npm start`; open <http://localhost:4200/login> | "Sign in with Microsoft"; badge **order-service: up** |
+| S4 | Region grants (admin, Postman as Ada): Penn `["EU"]`, Paige `["US"]`; get each `entra:<oid>` from **Who am I** (T3) first | 200; skip if already granted |
 
-**Penn (Writer, EU)**
+Passwords: the platform's `infra/entra/generated/test-users.txt` (never in screenshots).
 
-| # | Do | Expect |
-|---|---|---|
-| T1 | **Who am I** → paste Penn's token → **Use token** | "Using a pasted token for penn@…, expires HH:mm"; table: `entra:…`, issuer `entra`, roles `WRITER`, scopes `orders.read, orders.write`, regions `EU` |
-| T2 | Network → `me` → Request Headers | `Authorization: Bearer eyJ…` (the health call has none) |
-| T3 | **New order** → click **Create order** with nothing filled in | A red message under every field; nothing in Network |
-| T4 | Customer `Jane Smith`, Product `Christmas Cookies`, Quantity `2.5`, Unit price `9.999` | "Quantity must be a whole number.", "Unit price can have at most 2 decimals." |
-| T5 | Quantity `5`, Unit price `30.00`, Region **EU** → **Create order** | Button shows "Creating…", then you're on **Orders** with the new order on top (CREATED, EU, total 150.00); console `POST /api/v1/orders -> 201`, `Created order #N (EU)` |
-| T6 | Same order with Region **US** | Red at the top of the form: "Not allowed (403): creating needs a Writer or Admin role, the orders.write scope, and a region you were granted…" (once, not repeated); **no** banner |
-| T7 | **Orders**: status filter **CREATED**, then back to **All** | List reloads from page 1; request URL has `&status=CREATED` |
-| T8 | **Orders**: customer names | Full names (Penn is a Writer) |
-| T9 | Throttle Network to "Slow 4G", click **Reload** 3 times quickly | Older `orders?…` requests **(canceled)**, the last one 200 (`switchMap`); set throttling back to "No throttling" |
-
-**Paige (Reader, US)**
+**Sign-in and sign-out (Penn, Writer, EU)**
 
 | # | Do | Expect |
 |---|---|---|
-| T10 | **Who am I** → **Forget token** → paste Paige's token | roles `READER`, scopes include `orders.write` (the app may ask; the role says no), regions `US` |
-| T11 | **Orders** | Only US orders; customer names masked (`J*** S***`) |
-| T12 | **New order**, any valid order, region US → **Create order** | The 403 message at the top of the form; no banner |
+| T1 | New private window → <http://localhost:4200/orders/new> | `/login?returnUrl=%2Forders%2Fnew`, "Sign in to continue to /orders/new" |
+| T2 | **Sign in with Microsoft** → sign in as Penn | Back on **New order** (not /login); header shows Penn's name; console `Signed in (redirect completed)`, `Navigated to /redirect (Signing in)` with **no `#code=`** |
+| T3 | **Who am I** | No paste box; `entra:…`, issuer `entra`, roles `WRITER`, scopes `orders.read, orders.write`, regions `EU` |
+| T4 | Network → `me` → Request Headers; then `actuator/health` | `Authorization: Bearer eyJ…` on `me`; **none** on the health call |
+| T5 | Account page (header name → `/login`) → **Compare ID token and access token** | `aud`: SPA client ID vs API client ID; `azp` = SPA; `azpacr` 0; `scp`/`roles` only in the access token |
+| T6 | Reload the page (Cmd + R) | Stays signed in, no trip to Microsoft |
+| T7 | **Sign out** | Microsoft signs out without "Pick an account", you land on **/login**; Network `logout?…post_logout_redirect_uri=…/login&logout_hint=…` |
+| T8 | Open **Orders** | `/login?returnUrl=%2Forders` |
 
-**Noah (no role)**
+**Orders and the form (Penn)**
 
 | # | Do | Expect |
 |---|---|---|
-| T13 | Paste Noah's token → **Orders** | "You are not allowed to do this (403)…" in the page |
+| T9 | Sign in again → **New order** → **Create order** with nothing filled in | A red message under every field; nothing in Network |
+| T10 | Quantity `2.5`, Unit price `9.999` | "Quantity must be a whole number.", "Unit price can have at most 2 decimals." |
+| T11 | Valid order, Region **EU** → **Create order** (double-click it) | One `POST /api/v1/orders -> 201`; you're on **Orders** with the new order on top |
+| T12 | Same order with Region **US** | Red at the top of the form: "Not allowed (403): … a region you were granted"; **no** banner |
+| T13 | **Orders**: status filter **CREATED**, then **All**; customer names | List reloads from page 1 (`&status=CREATED`); full names (Writer) |
+| T14 | Throttle to "Slow 4G", click **Reload** 3 times quickly | Older `orders?…` requests **(canceled)**, the last one 200 (`switchMap`); throttling back off |
+
+**Paige (Reader, US) and Noah (no role)**, each in their own private window
+
+| # | Do | Expect |
+|---|---|---|
+| T15 | Paige → **Orders** | Only US orders; customer names masked (`J*** S***`) |
+| T16 | Paige → **New order**, valid, region US | The 403 message; no banner |
+| T17 | Noah → **Orders** | "You are not allowed to do this (403)…" in the page |
+
+**Security checks (step 3.5)**
+
+| # | Do | Expect |
+|---|---|---|
+| T18 | Signed out: <http://localhost:4200/login?returnUrl=https://example.com> → sign in | You land on **/orders**, not example.com |
+| T19 | Signed out: <http://localhost:4200/login?returnUrl=/%09/example.com> (`%09` = tab) → sign in | **/orders** again |
+| T20 | Search the console log for `code=`, `eyJ`, an e-mail address | Nothing |
 
 **Errors and system state**
 
 | # | Do | Expect |
 |---|---|---|
-| T14 | **Forget token** → **Orders** | "You are not signed in, or your sign-in expired (401)." with a link to Who am I |
-| T15 | Stop order-service (Ctrl + C in terminal 1) → **Orders** → **Reload** | Red **banner** under the header ("order-service had a problem (500)…" from the proxy) and the same message in the page; console `WARN http … -> 500`, `WARN errors …`; terminal 2 `http proxy error … ECONNREFUSED` |
-| T16 | Click the badge | **order-service: down** (red) |
-| T17 | Start order-service again → **Reload** → click **×** on the banner → click the badge | List back; banner gone; badge green |
-| T18 | After the token expires (or paste a 2-hour-old one) → Who am I → **Reload** | "(expired: paste a new one)" and the 401 message |
+| T21 | Stop order-service (Ctrl + C in terminal 1) → **Orders** → **Reload** | Red **banner** under the header and the same message in the page; console `WARN http … -> 500`; terminal 2 `http proxy error … ECONNREFUSED` |
+| T22 | Click the badge | **order-service: down** (red) |
+| T23 | Start order-service again → **Reload** → close the banner (**×**) → click the badge | List back; banner gone; badge green |
+| T24 | Rename `public/entra.json`, restart `npm start`, open `/orders` | `/login` with "Sign-in is not configured"; rename it back and restart |
 
-**Automated tests**
+**Automated**
 
 | # | Do | Expect |
 |---|---|---|
-| T19 | `npm run test:ci` | `TOTAL: 74 SUCCESS` (98 after step 3.2, 106 after 3.3, 101 after 3.4, 103 after 3.5) |
-| T20 | `npm run build` | Builds; "Lazy chunk files" lists the four pages |
-| T21 | 2.5's "Try it": a temporary `throw` in `reload()` | Generic banner + `ERROR errors Unexpected error: Boom (test)` with a stack trace; remove the line afterwards |
+| T25 | `npm run test:ci` | `TOTAL: 116 SUCCESS` |
+| T26 | `npm run build` | Builds (initial bundle under the 700 kB warning); "Lazy chunk files" lists order-create, order-list, login, me, not-found |

@@ -1,6 +1,7 @@
 import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { throwError } from 'rxjs';
 
 import { ApiError } from './api-error';
 import { errorInterceptor } from './error-interceptor';
@@ -56,5 +57,24 @@ describe('errorInterceptor', () => {
     http.get('/api/v1/me').subscribe((b) => (body = b));
     httpMock.expectOne('/api/v1/me').flush({ user: 'x' });
     expect(body).toEqual({ user: 'x' });
+  });
+});
+
+/** Step 4: errors that aren't HTTP errors (e.g. a bug in a later interceptor) must pass through unchanged. */
+describe('errorInterceptor with a non-HTTP error', () => {
+  it('passes it on as it is, and does not report it to the banner', () => {
+    const bug = new TypeError('bug in an interceptor');
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(withInterceptors([errorInterceptor, () => throwError(() => bug)]))],
+    });
+    const systemErrors = TestBed.inject(SystemErrors);
+
+    let received: unknown;
+    TestBed.inject(HttpClient)
+      .get('/api/v1/orders')
+      .subscribe({ error: (e: unknown) => (received = e) });
+
+    expect(received).toBe(bug);
+    expect(systemErrors.latest()).toBeNull();
   });
 });
