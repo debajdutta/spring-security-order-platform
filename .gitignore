@@ -34,6 +34,9 @@ build/
 
 ### Local secrets ###
 .env.local
+# auth-server token signing key (scripts/create-signing-key.sh)
+auth-server/secrets/
+*.p12
 
 ### macOS ###
 .DS_Store
