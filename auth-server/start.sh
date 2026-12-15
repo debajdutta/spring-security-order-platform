@@ -13,6 +13,16 @@ if [[ -f .env.local ]]; then
 fi
 : "${AUTH_DB_PASSWORD:?AUTH_DB_PASSWORD not set - add it to .env.local}"
 
+# The key that signs tokens (git-ignored keystore). Without it, tokens stop verifying after every restart.
+if [[ -n "${SIGNING_KEYSTORE:-}" && ! -f "${SIGNING_KEYSTORE}" ]]; then
+  echo "SIGNING_KEYSTORE is set to ${SIGNING_KEYSTORE}, but the file does not exist."
+  echo "Create it with ./scripts/create-signing-key.sh (or remove SIGNING_KEYSTORE from .env.local)."
+  exit 1
+fi
+if [[ -z "${SIGNING_KEYSTORE:-}" ]]; then
+  echo "Note: no SIGNING_KEYSTORE in .env.local: tokens won't survive a restart. Create one: ./scripts/create-signing-key.sh"
+fi
+
 # Stop a previous run of this app still holding the port (only if it is a Java process).
 PORT="${SERVER_PORT:-9000}"
 PIDS="$(lsof -ti "tcp:${PORT}" -sTCP:LISTEN 2>/dev/null || true)"

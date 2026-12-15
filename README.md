@@ -25,6 +25,8 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 
 > **Phase 6 in progress (this branch):** auth-server persistence. Step 6.1: the auth-server's users and roles in its
 > own database (`auth_db`), in Spring Security's standard tables; see the auth-server README, *Where users are stored*.
+> Step 6.2: clients and authorizations in `auth_db` too, and a signing key loaded from a keystore, so tokens survive an
+> auth-server restart; see the auth-server README, *Where clients, authorizations and the signing key are stored*.
 
 ## Services
 
@@ -55,11 +57,12 @@ client ──1. sign in, get JWT──▶ auth-server (:9000)
 
 In phase 4 Microsoft Entra ID takes the auth-server's place (or sits next to it); order-service only changes configuration.
 
-In phase 6 the auth-server keeps its users in a database of its own (`auth_db`), not in memory; order-service's
+In phase 6 the auth-server keeps its users, clients and issued tokens in a database of its own (`auth_db`), not in
+memory, and loads its signing key from a keystore; order-service's
 database never holds users or passwords:
 
 ```
-auth-server (:9000) ──▶ MySQL auth_db (users, roles)        order-service (:8080) ──▶ MySQL orders_db (orders, region grants)
+auth-server (:9000) ──▶ MySQL auth_db (users, clients, tokens)      order-service (:8080) ──▶ MySQL orders_db (orders, region grants)
 ```
 
 The browser client (side track, tag `side-angular-spa`) is one more client of the same API, with its own Entra
@@ -159,6 +162,7 @@ and the auth-server in `auth-server/`.
 | `phase5-step6` | The access matrix: one table-driven test (`AccessMatrixIntegrationTest`, 53 cases) for every caller kind (Reader, Writer, Entra Writer, Admin, application, no role) × operation × own / other region; the same matrix as a table in the order-service README | `./mvnw test -Dtest=AccessMatrixIntegrationTest` → 53 tests pass | [step 5.6](https://github.com/debajdutta/spring-security-order-platform/compare/phase5-step5...phase5-step6) |
 | `v0.5.0-phase5` | Phase 5 complete: final READMEs and comments. **The version to check out to try phase 5** | Everything above, in one version | [wrap-up](https://github.com/debajdutta/spring-security-order-platform/compare/phase5-step6...v0.5.0-phase5) |
 | `phase6-step1` | auth-server users in its own database `auth_db` (MySQL; H2 in tests): Spring Security's standard `users` / `authorities` tables (`schema.sql`), `JdbcUserDetailsManager`, demo users created only when missing; `auth-server/start.sh` + `.env.local` | In `auth_db`: disable noah → his sign-in fails; change paige's role → her next token carries it | [step 6.1](https://github.com/debajdutta/spring-security-order-platform/compare/v0.5.0-phase5...phase6-step1) |
+| `phase6-step2` | auth-server clients and authorizations in `auth_db` (Spring Security's standard `oauth2_*` tables, `JdbcRegisteredClientRepository` / `JdbcOAuth2AuthorizationService`), demo clients created only when missing; signing key from a PKCS12 keystore (`scripts/create-signing-key.sh`, git-ignored) with an RFC 7638 thumbprint `kid` | Get a token, restart the auth-server: same `kid` at `/oauth2/jwks`, and the token still gets 200 from order-service | [step 6.2](https://github.com/debajdutta/spring-security-order-platform/compare/phase6-step1...phase6-step2) |
 | `side-angular-spa` | Side track (merged): `orders-ui`, an Angular 21 browser client. Sign in with Entra (MSAL, PKCE, redirect bridge), guard + token only to `/api/v1/*`, same rules seen by users (Penn / Paige / Noah), security review, 116 tests. order-service unchanged | [orders-ui/README.md](orders-ui/README.md) quick start | [side track](https://github.com/debajdutta/spring-security-order-platform/compare/v0.5.0-phase5...side-angular-spa) |
 
 Notes for older tags:
@@ -197,7 +201,7 @@ Notes for older tags:
 - [ ] *Side track (planned): business rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer
 - [ ] **Phase 6: auth-server persistence** *(in progress)*
   - [x] Step 6.1: users in the auth-server's own database (`auth_db`, Spring Security's standard tables)
-  - [ ] Clients and authorizations in the database; a persistent signing key
+  - [x] Step 6.2: clients and authorizations in the database; a signing key loaded from a keystore
 - [ ] Database migrations with Flyway (replace `ddl-auto=update`)
 - [ ] OpenAPI documentation
 - [ ] Containers (docker-compose for both services and MySQL) and a CI pipeline

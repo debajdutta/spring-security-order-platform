@@ -9,6 +9,7 @@ import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeSet;
 
@@ -32,6 +33,10 @@ import java.util.TreeSet;
  *       ({@code FACTOR_PASSWORD}), which doesn't belong in an API token.</li>
  * </ul>
  * Roles are a snapshot taken when the token is issued: a role change applies with the next token.
+ * <p>
+ * List claims are handed over as {@link ArrayList}: the claims are also saved with the authorization in the
+ * database (as JSON, see {@link ClientsConfig}) and read back later, and Spring Security only recreates allow-listed
+ * classes. {@code List.of()} / {@code Stream.toList()} create JDK-internal list classes that are not on that list.
  *
  * Every issued access token is logged once ({@link SecurityEventLog}): who, which client, grant, audience,
  * scopes and roles; never the token itself.
@@ -79,13 +84,13 @@ public class TokenClaimsConfig {
 							.sorted()
 							.toList();
 			if (!roles.isEmpty()) {
-				context.getClaims().claim("roles", roles);
+				context.getClaims().claim("roles", new ArrayList<>(roles));
 			}
 
 			// aud = the API(s) the token is for; client_id = the app that asked
 			List<String> audiences = scopeAudiences.audiencesFor(context.getAuthorizedScopes());
 			if (!audiences.isEmpty()) {
-				context.getClaims().audience(audiences);
+				context.getClaims().audience(new ArrayList<>(audiences));
 			}
 			context.getClaims().claim("client_id", clientId);
 

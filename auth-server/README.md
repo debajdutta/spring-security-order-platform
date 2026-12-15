@@ -3,7 +3,7 @@
 Our own **OAuth2 / OpenID Connect authorization server**, built with Spring Authorization Server
 (part of Spring Security 7). Users sign in here and receive signed **JWT access tokens**; order-service
 validates those tokens instead of checking passwords itself. A separate service with its own build,
-port (**9000**) and its own database (`auth_db`, for its users).
+port (**9000**) and its own database (`auth_db`: users, clients, authorizations).
 
 Part of [**spring-security-order-platform**](../README.md) (built in phase 3). See the root README for the overview and roadmap.
 
@@ -28,12 +28,25 @@ cd auth-server
 cp .env.example .env.local      # then edit AUTH_DB_PASSWORD
 ```
 
+**First time: the signing key.** Creates the RSA key that signs tokens, in a keystore that stays on your machine
+(`secrets/signing-key.p12`, git-ignored), and adds its location and a random password to `.env.local`:
+```bash
+./scripts/create-signing-key.sh
+```
+Optional, but without it tokens stop working after every restart (see
+[Where clients, authorizations and the signing key are stored](#where-clients-authorizations-and-the-signing-key-are-stored)).
+
 **Start:**
 ```bash
 ./start.sh                      # runs the tests, then starts the app; ./start.sh --skip-tests to skip them
 ```
-On the first start the tables are created and the demo users added; the log shows
-`Users: 4 in database (created 4)`. Later starts show `(created 0)`.
+On the first start the tables are created and the demo users and clients added; the log shows
+```
+Signing key loaded from keystore (kid=...)
+Users: 4 in database (created 4)
+Clients: 2 in database (created 2)
+```
+Later starts show `(created 0)`, and the same `kid`.
 
 ## What to look at
 
@@ -43,8 +56,8 @@ On the first start the tables are created and the demo users added; the log show
 | <http://localhost:9000/oauth2/jwks> | **Public keys** (JWKS). Resource servers use them to verify token signatures. The private key never leaves this server. |
 | `/oauth2/authorize`, `/oauth2/token` | Where the sign-in flow starts and where tokens are issued |
 
-The signing key is generated at startup and kept in memory, so it changes on every restart and
-tokens issued before a restart become invalid. Fine for development; a real server loads a persistent key.
+The signing key comes from the keystore created by `scripts/create-signing-key.sh`, so the JWKS (and the `kid` in
+every token) stays the same across restarts. Without a keystore a key is generated at startup, with a WARN.
 
 ## Users
 
@@ -186,8 +199,70 @@ person from a job by the role alone. Production systems often name application r
 | `postman` | Public (no secret), PKCE required | Authorization Code (+ refresh token) | `openid`, `profile`, `orders.read`, `orders.write` |
 | `order-batch` | Confidential (secret `batch-secret`, stored as a BCrypt hash), HTTP Basic | Client Credentials (no user) | `orders.read`; application role READER |
 
-Configured in `src/main/resources/application.properties` (`spring.security.oauth2.authorizationserver.client.*`).
-Spring Boot activates the authorization server only when at least one client is registered.
+Stored in the `oauth2_registered_client` table and created at startup, only when missing, by
+`security/DemoClientSeeder` (which documents each setting). Change the order-batch secret before it is created with
+`APP_CLIENT_SECRET`.
+
+## Where clients, authorizations and the signing key are stored
+
+Until step 6.2 the clients came from `application.properties`, and authorizations and the signing key lived only in
+memory: a restart lost every code and token record and the key, so order-service rejected every token issued before
+the restart. Now:
+
+| What | Where | Class |
+|---|---|---|
+| Registered clients | table `oauth2_registered_client` | `JdbcRegisteredClientRepository` (`security/ClientsConfig`) |
+| Authorizations: codes, PKCE challenges, issued tokens | table `oauth2_authorization` | `JdbcOAuth2AuthorizationService` |
+| Consents (none today: no client asks) | table `oauth2_authorization_consent` | `JdbcOAuth2AuthorizationConsentService` |
+| Signing key (RSA 2048) | PKCS12 keystore `secrets/signing-key.p12`, git-ignored | `security/SigningKeyConfig` |
+
+- **Tables:** Spring Security's **standard** schema, copied into [`schema.sql`](src/main/resources/schema.sql) with
+  `IF NOT EXISTS`. The JDBC URL carries `preserveInstants=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true`,
+  which Spring Security requires on MySQL so issue and expiry times are stored as exact instants.
+- **Why the database matters:** a code issued just before a restart can still be redeemed after it; a second instance
+  of the server (behind a load balancer) finds the codes the first one issued; and an administrator can see, and
+  revoke, what was issued (`DELETE` the row: its refresh token stops working).
+- **Signing key:** loaded from the keystore named by `SIGNING_KEYSTORE`, password `SIGNING_KEYSTORE_PASSWORD` (both in
+  `.env.local`). The key id (`kid`) is the key's **RFC 7638 thumbprint**, a hash of the public key: the same key always
+  gets the same id, with nothing extra to store. A keystore that is set but missing, or a wrong password, **stops
+  startup** with a message saying which; silently using a random key would only show up later as failing tokens.
+  Neither the private key nor the password is ever logged; `/oauth2/jwks` publishes only the public half.
+
+**Try it: tokens survive a restart.**
+1. Get a token (Postman, or the Client Credentials `curl` below) and call order-service with it: 200.
+2. Restart the auth-server (`./start.sh --skip-tests`). The log shows the same `kid` as before, and so does
+   <http://localhost:9000/oauth2/jwks>.
+3. Call order-service with the **same** token: still 200 (until it expires after 5 minutes). Without the keystore,
+   step 3 gives 401: order-service finds no key with the token's `kid`.
+
+```sql
+USE auth_db;
+SHOW TABLES;                                                    -- authorities, oauth2_*, users
+SELECT client_id, client_name, LEFT(client_secret, 12) FROM oauth2_registered_client;  -- order-batch {bcrypt}$2a$1, postman NULL
+SELECT principal_name, authorization_grant_type, access_token_expires_at FROM oauth2_authorization;
+```
+
+**Expired rows are not deleted automatically.** Every token request adds a row. Clean up now and then (a production
+server would run this on a schedule):
+```sql
+DELETE FROM oauth2_authorization
+WHERE COALESCE(access_token_expires_at, authorization_code_expires_at) < NOW() - INTERVAL 1 DAY
+  AND (refresh_token_expires_at IS NULL OR refresh_token_expires_at < NOW() - INTERVAL 1 DAY);
+```
+
+**Key rotation (explained, not built).** Replacing the key at once would invalidate every token in flight. The usual
+way: create a second key and **publish both** in the JWKS, keep signing with the old one until every resource server
+has fetched the new set, then **sign with the new one**, and remove the old key once the longest-lived token signed
+with it has expired. The `kid` in each token tells verifiers which key to use, which is why thumbprint ids make
+rotation simple: no clash between old and new.
+
+**In production** the key wouldn't be a file next to the app: it would live in a vault or an HSM (Azure Key Vault,
+AWS KMS, HashiCorp Vault), ideally never leaving it (the server asks the vault to sign). Client secrets would be
+rotated and set through an admin API, not seeded at startup.
+
+**Upgrading an existing `auth_db` (from before 6.2):** nothing to do by hand. The next start creates the three tables
+and the two clients with the same ids, secret and settings, so Postman and the batch `curl` work unchanged. Tokens
+issued before the upgrade were signed with the old in-memory key and stop verifying once, as after any restart before.
 
 ## Try it: a token for a backend job (Client Credentials)
 
@@ -311,6 +386,5 @@ Passwords and tokens are never logged.
   scopes, plus `client_id`
 - Logging: access log (secrets never logged), security events (sign-ins, failures, issued tokens), `debug` profile
 
-Still in memory: registered clients (from `application.properties`), authorizations (codes, refresh tokens) and
-the signing key. In a database they would use `JdbcRegisteredClientRepository`, `JdbcOAuth2AuthorizationService` and
-a key loaded from a keystore or vault (see the [roadmap](../README.md#roadmap)).
+- Clients, authorizations and consents stored in `auth_db` (standard `oauth2_*` tables); the signing key loaded from
+  a PKCS12 keystore with a thumbprint `kid`, so tokens survive a restart
