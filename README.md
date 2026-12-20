@@ -28,11 +28,17 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 > Step 6.2: clients and authorizations in `auth_db` too, and a signing key loaded from a keystore, so tokens survive an
 > auth-server restart; see the auth-server README, *Where clients, authorizations and the signing key are stored*.
 
+> **Phase 7 in progress (this branch):** service-to-service security. Step 7.1: a second service,
+> [`inventory-service`](inventory-service/), and order-service calls it **as itself** before creating an order: its own
+> access token (OAuth2 Client Credentials, scope `inventory.read`, audience `inventory-service`), cached and renewed by
+> Spring Security, never the user's token. Out of stock → 409; inventory down → 503 and no order (fail closed).
+
 ## Services
 
 | Service | Port | What it does | README |
 |---|---|---|---|
 | **order-service** | 8080 | Orders REST API: CRUD, status lifecycle, search, versioning; role and ownership rules | [order-service/README.md](order-service/README.md) |
+| **inventory-service** | 8082 | Stock levels; called by order-service with order-service's own token (Client Credentials). Phase 7 | [inventory-service/README.md](inventory-service/README.md) |
 | **auth-server** | 9000 | OAuth2 / OIDC authorization server (Spring Authorization Server): sign-in, JWT access tokens, public keys | [auth-server/README.md](auth-server/README.md) |
 | **orders-ui** | 4200 | Browser client (Angular 21 SPA): signs in with Microsoft Entra (MSAL, Auth Code + PKCE) and calls order-service as the user. Side track | [orders-ui/README.md](orders-ui/README.md) |
 
@@ -73,6 +79,13 @@ browser ── orders-ui (:4200) ──sign in (Auth Code + PKCE, MSAL)──▶
               └──/api, Bearer JWT, through the dev-server proxy──▶ order-service (:8080) ── same rules
 ```
 
+In phase 7 order-service calls another service (east-west traffic) with **its own** token, not the user's:
+
+```
+user ──Bearer (aud order-service)──▶ order-service (:8080) ──1. client_credentials (once, cached)──▶ auth-server (:9000)
+                                          └──2. Bearer (aud inventory-service, scope inventory.read)──▶ inventory-service (:8082) ──▶ MySQL inventory_db
+```
+
 In phase 5 order-service also keeps **region grants** (which regions a caller may see) in its database. They are
 permissions keyed by the caller's name from the token, not users: no passwords, no profiles.
 
@@ -91,9 +104,14 @@ cp .env.example .env.local      # then edit AUTH_DB_PASSWORD (database setup: au
 cd order-service
 cp .env.example .env.local      # then edit DB_USERNAME / DB_PASSWORD
 ./start.sh                      # runs the tests, then starts the app
+
+# 3. inventory-service (http://localhost:8082), in a third terminal - first time: see inventory-service/README.md
+cd inventory-service
+cp .env.example .env.local      # then edit INVENTORY_DB_PASSWORD
+./start.sh                      # without it, creating an order answers 503 (reading orders still works)
 ```
 
-Postman: import the files in [`order-service/postman/`](order-service/postman/) (the API, with a token per user) and [`auth-server/postman/`](auth-server/postman/) (tokens, UserInfo, client credentials). Demo users: `paige`, `penn`, `ada`, `noah`, password `password`.
+Postman: import the files in [`order-service/postman/`](order-service/postman/) (the API, with a token per user), [`auth-server/postman/`](auth-server/postman/) (tokens, UserInfo, client credentials) and [`inventory-service/postman/`](inventory-service/postman/) (order-service's own token and what it may do). Demo users: `paige`, `penn`, `ada`, `noah`, password `password`.
 
 ## Repository layout
 
@@ -102,6 +120,7 @@ spring-security-order-platform/
 ├── README.md          this file: platform overview, phases, tags, roadmap
 ├── order-service/     orders API (Maven project, Postman collection, start.sh)
 ├── auth-server/       authorization server (Maven project)
+├── inventory-service/ stock levels, called by order-service with its own token (Maven project, phase 7)
 ├── orders-ui/         browser client (Angular SPA, side track); its own Terraform in orders-ui/infra/entra-spa
 └── infra/
     └── entra/         Terraform: the Microsoft Entra ID setup for phase 4 (app registrations, roles, test users)
@@ -164,6 +183,7 @@ and the auth-server in `auth-server/`.
 | `phase6-step1` | auth-server users in its own database `auth_db` (MySQL; H2 in tests): Spring Security's standard `users` / `authorities` tables (`schema.sql`), `JdbcUserDetailsManager`, demo users created only when missing; `auth-server/start.sh` + `.env.local` | In `auth_db`: disable noah → his sign-in fails; change paige's role → her next token carries it | [step 6.1](https://github.com/debajdutta/spring-security-order-platform/compare/v0.5.0-phase5...phase6-step1) |
 | `phase6-step2` | auth-server clients and authorizations in `auth_db` (Spring Security's standard `oauth2_*` tables, `JdbcRegisteredClientRepository` / `JdbcOAuth2AuthorizationService`), demo clients created only when missing; signing key from a PKCS12 keystore (`auth-server/scripts/create-signing-key.sh`, git-ignored) with an RFC 7638 thumbprint `kid` | Get a token, restart the auth-server: same `kid` at `/oauth2/jwks`, and the token still gets 200 from order-service | [step 6.2](https://github.com/debajdutta/spring-security-order-platform/compare/phase6-step1...phase6-step2) |
 | `v0.6.0-phase6` | Phase 6 complete: users, clients, authorizations and the signing key survive an auth-server restart. **The version to check out to try phase 6** | Everything above, in one version | [all of phase 6](https://github.com/debajdutta/spring-security-order-platform/compare/v0.5.0-phase5...v0.6.0-phase6) |
+| `phase7-step1` | Service-to-service with Client Credentials: new `inventory-service` (:8082, resource server: `aud` must be `inventory-service`, `GET /stock` needs `inventory.read`, `PUT /stock` needs `inventory.write` + ADMIN); auth-server client `order-service` (`inventory.read` only); order-service checks stock before creating an order with its own cached token (`OAuth2ClientHttpRequestInterceptor`, `AuthorizedClientServiceOAuth2AuthorizedClientManager`, timeouts): 409 out of stock, 503 + Retry-After when inventory or the auth-server is down, no order without a check | Create an order (201), order a sold-out product (409), stop inventory-service (503); Postman: order-service's token → 200 / `PUT` 403, an orders token → 401 | [step 7.1](https://github.com/debajdutta/spring-security-order-platform/compare/v0.6.0-phase6...phase7-step1) |
 | `side-angular-spa` | Side track (merged): `orders-ui`, an Angular 21 browser client. Sign in with Entra (MSAL, PKCE, redirect bridge), guard + token only to `/api/v1/*`, same rules seen by users (Penn / Paige / Noah), security review, 116 tests. order-service unchanged | [orders-ui/README.md](orders-ui/README.md) quick start | [side track](https://github.com/debajdutta/spring-security-order-platform/compare/v0.5.0-phase5...side-angular-spa) |
 
 Notes for older tags:
@@ -204,8 +224,8 @@ Notes for older tags:
   - [x] Step 6.1: users in the auth-server's own database (`auth_db`, Spring Security's standard tables)
   - [x] Step 6.2: clients and authorizations in the database; a signing key loaded from a keystore
   - [x] Wrap-up: merged to `main` as `v0.6.0-phase6`
-- [ ] **Phase 7: service-to-service (east-west)**
-  - [ ] Step 7.1: a second service (`inventory-service`); order-service calls it with its own token (Client Credentials, least privilege, safe failure)
+- [ ] **Phase 7: service-to-service (east-west)** *(in progress)*
+  - [x] Step 7.1: a second service (`inventory-service`); order-service calls it with its own token (Client Credentials, least privilege, safe failure)
   - [ ] Step 7.2: mTLS between the services (a local CA, one certificate per service)
   - [ ] Step 7.3 (optional): certificate-bound access tokens (RFC 8705)
 - [ ] **Phase 8: the front door (north-south)**: Spring Cloud Gateway (WebFlux) as a backend-for-frontend
