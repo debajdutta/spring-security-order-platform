@@ -137,7 +137,8 @@ authorization request doesn't ask for the password again.
 ## Audience: which API a token is for
 
 ```properties
-app.security.scope-audiences.orders=order-service     # scopes orders.* belong to the API order-service
+app.security.scope-audiences.orders=order-service          # scopes orders.* belong to the API order-service
+app.security.scope-audiences.inventory=inventory-service   # scopes inventory.* to inventory-service (phase 7)
 ```
 An access token carrying `orders.*` scopes gets **`aud: ["order-service"]`** and **`client_id`** (the app that asked):
 ```json
@@ -199,10 +200,12 @@ person from a job by the role alone. Production systems often name application r
 |---|---|---|---|
 | `postman` | Public (no secret), PKCE required | Authorization Code (+ refresh token) | `openid`, `profile`, `orders.read`, `orders.write` |
 | `order-batch` | Confidential (secret `batch-secret`, stored as a BCrypt hash), HTTP Basic | Client Credentials (no user) | `orders.read`; application role READER |
+| `order-service` | Confidential (secret `order-service-secret`, stored as a BCrypt hash), HTTP Basic | Client Credentials: order-service calling inventory-service as itself (phase 7) | `inventory.read` only |
 
 Stored in the `oauth2_registered_client` table and created at startup, only when missing, by
-`security/DemoClientSeeder` (which documents each setting). Change the order-batch secret before it is created with
-`APP_CLIENT_SECRET`.
+`security/DemoClientSeeder` (which documents each setting). Change a secret before the client is created with
+`APP_CLIENT_SECRET` (order-batch) or `APP_ORDER_SERVICE_CLIENT_SECRET` (order-service, which must send the same value as
+its `ORDER_SERVICE_CLIENT_SECRET`). The log shows `Clients: 3 in database (created ...)`.
 
 ## Where clients, authorizations and the signing key are stored
 
@@ -382,7 +385,7 @@ Passwords and tokens are never logged.
 ## Features
 
 - OAuth 2.0 / OpenID Connect provider: discovery document, public keys (JWKS), authorize and token endpoints, `/userinfo`
-- Clients: `postman` (public, Authorization Code + PKCE) and `order-batch` (confidential, Client Credentials)
+- Clients: `postman` (public, Authorization Code + PKCE), `order-batch` and `order-service` (confidential, Client Credentials)
 - Users with roles in the auth-server's own database (`auth_db`, Spring Security's standard tables, BCrypt) and a
   sign-in page; single sign-on through the login session
 - Access tokens carry the user's roles, or a client's **application roles**; **audience** = the API owning the
