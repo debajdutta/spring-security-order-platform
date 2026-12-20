@@ -9,8 +9,13 @@ package io.github.debajdutta.orderservice.security;
  * audit entry, a way to hide an attack from monitoring, or a payload for a log viewer.
  * So control characters (CR, LF, tabs, ...) and Unicode line/paragraph separators become {@code _},
  * and values are capped at {@value #MAX_LENGTH} characters.
+ * <p>
+ * LogSafe keeps a value on one line; it does not make personal data safe to log. What may be logged at all:
+ * identifiers (order id, region, status, the caller's token subject such as {@code paige} or {@code entra:<oid>}),
+ * never customer names, free-text search terms, tokens or request bodies.
+ * Public because the order code logs the caller too ({@code OrderService}, {@code OrderResponseMapper}).
  */
-final class LogSafe {
+public final class LogSafe {
 
     static final int MAX_LENGTH = 200;
 
@@ -18,7 +23,7 @@ final class LogSafe {
     }
 
     /** The value as one safe, bounded line; {@code "-"} for null. */
-    static String value(Object value) {
+    public static String value(Object value) {
         if (value == null) {
             return "-";
         }

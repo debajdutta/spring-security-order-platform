@@ -51,6 +51,19 @@ describe('loggingInterceptor', () => {
     expect(logger.debug).toHaveBeenCalledWith('http', jasmine.stringMatching(/-> cancelled/));
   });
 
+  it('logs the path only, never query parameters (they can carry what the user typed)', () => {
+    http.get('/api/v1/orders', { params: { page: 0, customer: 'Jane' } }).subscribe();
+    httpMock.expectOne((r) => r.url === '/api/v1/orders').flush([]);
+    http.get('/api/v1/orders/search?customer=Jane#top').subscribe();
+    httpMock.expectOne((r) => r.url.startsWith('/api/v1/orders/search')).flush([]);
+
+    expect(logger.info).toHaveBeenCalledWith('http', jasmine.stringMatching(/^GET \/api\/v1\/orders -> 200/));
+    expect(logger.info).toHaveBeenCalledWith('http', jasmine.stringMatching(/^GET \/api\/v1\/orders\/search -> 200/));
+    const everything = JSON.stringify([logger.debug.calls.allArgs(), logger.info.calls.allArgs()]);
+    expect(everything).not.toContain('Jane');
+    expect(everything).not.toContain('page=');
+  });
+
   it('never logs headers (they will carry the token)', () => {
     http.get('/api/v1/me', { headers: { Authorization: 'Bearer secret-token' } }).subscribe();
     httpMock.expectOne('/api/v1/me').flush({});

@@ -32,6 +32,10 @@ class OrderSearchService {
         OrderSearchCriteria criteria = requestMapper.toCriteria(request)    // 1. take & map (400 if invalid)
                 .withRegions(scope.unrestricted() ? null : scope.regions());  //    + the caller's regions, never from the request
         OrderSearchResult result = query.search(criteria);                  // 2. the slice's own query
+        // DEBUG line, e.g. "Order search OrderSearchCriteria[customer=<given>, sort=PLACED desc, offset=0, limit=20,
+        // regions=[EU]] -> 1 of 1 matches". The criteria print only WHICH filters were set, never the typed text
+        // (see OrderSearchCriteria#toString): the customer filter is part of a customer's name. Who searched is in the
+        // access log line of the same request (user=..., by token subject).
         log.debug("Order search {} -> {} of {} matches", criteria, result.orders().size(), result.totalMatches());
         return responseMapper.toResponse(result, criteria);                 // 3. map to response
     }

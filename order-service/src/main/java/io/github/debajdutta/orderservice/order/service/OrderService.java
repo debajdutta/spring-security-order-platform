@@ -12,6 +12,7 @@ import io.github.debajdutta.orderservice.order.repository.OrderRepository;
 import io.github.debajdutta.orderservice.order.repository.OrderSpecifications;
 import io.github.debajdutta.orderservice.security.DataScope;
 import io.github.debajdutta.orderservice.security.DataScopeProvider;
+import io.github.debajdutta.orderservice.security.LogSafe;
 import io.github.debajdutta.orderservice.security.MaskingPolicy;
 import io.github.debajdutta.orderservice.security.OrderAccessDeniedHandler;
 import lombok.RequiredArgsConstructor;
@@ -46,6 +47,13 @@ import java.util.List;
  *     {@link PostFilter @PostFilter} and {@link PreFilter @PreFilter} and their limits.
  *   - Field-level access: every response is built by {@link OrderResponseMapper}, which masks the customer's name for
  *     callers who may not see it ({@link MaskingPolicy}); sorting the list by it is refused for them.
+ *
+ * Logging: identifiers only, so a line can be traced without exposing data.
+ *   - The order by its id (and region, status): {@code Created order id=101 region=EU by=penn}.
+ *   - The caller by the token's subject ({@code penn}, or {@code entra:<oid>} for Entra users), through
+ *     {@link LogSafe} (one line, bounded), like every value that comes from a token or request.
+ *   - Never the customer's name, the product, amounts or request bodies. To see them, look the order up by its id
+ *     (API as a WRITER/ADMIN, or the database); see "Personal data never goes into logs" in the README.
  */
 @Slf4j
 @Service
@@ -77,7 +85,7 @@ public class OrderService {
         }
         DataScope scope = dataScope.current();
         if (!scope.unrestricted() && scope.regions().isEmpty()) {
-            log.debug("Listing orders for {}: no regions granted, empty page", actorProvider.currentActor());
+            log.debug("Listing orders for {}: no regions granted, empty page", LogSafe.value(actorProvider.currentActor()));
             return Page.empty(pageable);
         }
         List<Specification<Order>> conditions = new ArrayList<>();
@@ -87,7 +95,7 @@ public class OrderService {
         if (!scope.unrestricted()) {
             conditions.add(OrderSpecifications.inRegions(scope.regions()));
         }
-        log.debug("Listing orders for {} within {}", actorProvider.currentActor(), scope);
+        log.debug("Listing orders for {} within {}", LogSafe.value(actorProvider.currentActor()), scope);
         return responses.toResponses(repository.findAll(Specification.allOf(conditions), pageable));
     }
 
@@ -124,7 +132,7 @@ public class OrderService {
                 confirmed.add(order.getId());
             });
         }
-        log.info("Bulk confirm by {}: {} allowed after @PreFilter, confirmed {}", actorProvider.currentActor(),
+        log.info("Bulk confirm by {}: {} allowed after @PreFilter, confirmed {}", LogSafe.value(actorProvider.currentActor()),
                 ids.size(), confirmed);
         return confirmed;
     }
@@ -147,7 +155,8 @@ public class OrderService {
         Order order = Order.create(req.customerName(), req.product(), req.quantity(), req.unitPrice(), req.region(),
                 actorProvider.currentActor());
         Order saved = repository.save(order);
-        log.info("Created order id={} region={} by={}", saved.getId(), saved.getRegion(), saved.getCreatedBy());
+        // id and region identify the order; the customer's name and the product stay out of the log
+        log.info("Created order id={} region={} by={}", saved.getId(), saved.getRegion(), LogSafe.value(saved.getCreatedBy()));
         return responses.toResponse(saved);
     }
 
@@ -226,7 +235,7 @@ public class OrderService {
     public void delete(Long id) {
         Order order = findOrThrow(id);
         repository.delete(order);
-        log.info("Deleted order id={} by={}", id, actorProvider.currentActor());
+        log.info("Deleted order id={} by={}", id, LogSafe.value(actorProvider.currentActor()));
     }
 
     private Order findOrThrow(Long id) {

@@ -11,15 +11,19 @@ import { Logger } from '../logging/logger';
  * function that gets the request and `next`, the rest of the chain (more interceptors, then the real backend).
  * Registered in app.config.ts with provideHttpClient(withInterceptors([loggingInterceptor])).
  *
- * Only method and URL are logged, never headers or bodies: from step 3 the Authorization header carries a token,
- * and bodies can contain customer data.
+ * Only the method and the URL's PATH are logged, never headers, bodies or query parameters: from step 3 the
+ * Authorization header carries a token, bodies can contain customer data, and query parameters are what the user
+ * typed or picked. Today they are only page/size/sort/status, but a search filter (e.g. a customer's name) would
+ * land in the log the day someone adds one. So a call shows as `GET /api/v1/orders -> 200 (35 ms)`, never
+ * `GET /api/v1/orders?page=0&size=20&...`. The order-service access log follows the same rule (path, not URL).
  */
 export const loggingInterceptor: HttpInterceptorFn = (req, next) => {
   // inject() works here because Angular runs interceptors in an injection context.
   const logger = inject(Logger);
   const started = performance.now();
   const elapsed = () => Math.round(performance.now() - started);
-  const call = `${req.method} ${req.urlWithParams}`;
+  // req.url excludes the HttpParams; split() also drops a query or #fragment written into the URL string itself.
+  const call = `${req.method} ${req.url.split(/[?#]/)[0]}`;
   let finished = false;
 
   logger.debug('http', `${call} ...`);

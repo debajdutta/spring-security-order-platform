@@ -7,6 +7,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.logging.LogLevel;
+import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -38,6 +40,7 @@ class DataMaskingIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired OrderRepository orders;
     @Autowired RegionGrantRepository grants;
+    @Autowired LoggingSystem loggingSystem;
 
     private long order;
 
@@ -98,6 +101,29 @@ class DataMaskingIntegrationTest {
         mvc.perform(get("/api/v1/orders/" + order).with(user("paige", "READER"))).andExpect(status().isOk());
 
         assertThat(output).doesNotContain("Jane Doe");
+    }
+
+    /**
+     * Search terms are personal data or free text: even with DEBUG on (as in the debug profile), the log says which
+     * filters were used ({@code customer=<given>}, {@code item=<given>}), never what was typed. Who searched is the
+     * access line's {@code user=}.
+     */
+    @Test
+    void searchTermsNeverAppearInTheDebugLog(CapturedOutput output) throws Exception {
+        String searchPackage = "io.github.debajdutta.orderservice.order.search";
+        loggingSystem.setLogLevel(searchPackage, LogLevel.DEBUG);
+        try {
+            mvc.perform(get("/api/v1/orders/search?customer=jane&item=Mou").with(user("penn", "WRITER")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.paging.totalMatches").value(1));
+        } finally {
+            loggingSystem.setLogLevel(searchPackage, null);   // back to the configured level for the other tests
+        }
+
+        assertThat(output).contains("Order search OrderSearchCriteria[customer=<given>, item=<given>,")
+                .contains("-> 1 of 1 matches")
+                .doesNotContainIgnoringCase("jane")
+                .doesNotContain("Mou");   // case-sensitive: "mou" is part of everyday words
     }
 
     private static RequestPostProcessor user(String subject, String role) {

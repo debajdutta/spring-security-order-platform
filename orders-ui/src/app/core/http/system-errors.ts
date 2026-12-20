@@ -31,7 +31,8 @@ export class SystemErrors {
   /** [error-flow 3] Called by errorInterceptor for 0 / 5xx on our API. Only the latest message is kept. */
   report(error: ApiError): void {
     this.latestSignal.set({ kind: 'api', message: error.message, status: error.status });
-    this.logger.warn('errors', `${error.message} (${error.url ?? 'unknown URL'})`);
+    // The failed call's path only (e.g. /api/v1/orders): the full URL could carry query parameters (see loggingInterceptor).
+    this.logger.warn('errors', `${error.message} (${error.url?.split(/[?#]/)[0] ?? 'unknown URL'})`);
   }
 
   /** [bug-flow 3] Called by AppErrorHandler: a generic message for the user; the details are in the console. */

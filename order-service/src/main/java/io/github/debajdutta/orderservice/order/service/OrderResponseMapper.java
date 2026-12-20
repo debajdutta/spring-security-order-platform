@@ -3,6 +3,7 @@ package io.github.debajdutta.orderservice.order.service;
 import io.github.debajdutta.orderservice.common.web.CurrentActorProvider;
 import io.github.debajdutta.orderservice.order.domain.Order;
 import io.github.debajdutta.orderservice.order.dto.OrderDtos.OrderResponse;
+import io.github.debajdutta.orderservice.security.LogSafe;
 import io.github.debajdutta.orderservice.security.MaskingPolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,7 +19,8 @@ import java.util.List;
  * differs. (Spring Security's alternative, {@link org.springframework.security.authorization.method.AuthorizeReturnObject @AuthorizeReturnObject} with {@link org.springframework.security.authorization.method.HandleAuthorizationDenied @HandleAuthorizationDenied} on
  * a getter, proxies the returned object; our responses are records, which can't be proxied.)
  * <p>
- * DEBUG says that masking happened and which field, never the value.
+ * DEBUG says that masking happened, to which field, for whom (the token subject) and on how many orders, never the
+ * value: {@code Masked [customerName] for paige on 3 order(s)}.
  */
 @Slf4j
 @Component
@@ -59,7 +61,7 @@ class OrderResponseMapper {
 
     private void logIfMasked(int count) {
         if (count > 0 && log.isDebugEnabled()) {
-            log.debug("Masked [customerName] for {} on {} order(s)", actor.currentActor(), count);
+            log.debug("Masked [customerName] for {} on {} order(s)", LogSafe.value(actor.currentActor()), count);
         }
     }
 }
