@@ -1,0 +1,480 @@
+{
+  "info": {
+    "_postman_id": "5b902976-e3c9-406c-a359-c42811b29afd",
+    "name": "inventory-service (phase 7: service-to-service)",
+    "description": "inventory-service (http://localhost:8082) is called by order-service with order-service's OWN token (Client Credentials), never a user's token.\n\nRun the requests top to bottom (the auth-server on :9000 and inventory-service on :8082 must be running). The first request gets a token as the client order-service, the way order-service itself does; the others show what that token may and may not do, and that a token meant for another API is refused.\n\nEnvironment: inventory-service local.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "As order-service (Client Credentials)",
+      "item": [
+        {
+          "name": "Token for order-service",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{authServer}}/oauth2/token",
+              "host": [
+                "{{authServer}}"
+              ],
+              "path": [
+                "oauth2",
+                "token"
+              ]
+            },
+            "description": "Back channel: the order-service client authenticates with its id and secret (HTTP Basic) and gets a token for itself: sub = order-service, scope inventory.read, aud = inventory-service. Stored in orderServiceToken.",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{orderServiceClientId}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{orderServiceClientSecret}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials",
+                  "type": "text"
+                },
+                {
+                  "key": "scope",
+                  "value": "inventory.read",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('token issued', () => pm.response.to.have.status(200));",
+                  "pm.test('scope is inventory.read only', () => pm.expect(pm.response.json().scope).to.eql('inventory.read'));",
+                  "pm.environment.set('orderServiceToken', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Stock of a product → 200",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{inventoryService}}/api/v1/stock?product=Wireless Mouse",
+              "host": [
+                "{{inventoryService}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stock"
+              ],
+              "query": [
+                {
+                  "key": "product",
+                  "value": "Wireless Mouse"
+                }
+              ]
+            },
+            "description": "What order-service asks before creating an order. Needs scope inventory.read.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{orderServiceToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('has a quantity', () => pm.expect(pm.response.json().quantity).to.be.a('number'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sold-out product → quantity 0",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{inventoryService}}/api/v1/stock?product=Standing Desk",
+              "host": [
+                "{{inventoryService}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stock"
+              ],
+              "query": [
+                {
+                  "key": "product",
+                  "value": "Standing Desk"
+                }
+              ]
+            },
+            "description": "Seeded at 0: order-service answers 409 for an order of it.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{orderServiceToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('0 in stock', () => pm.expect(pm.response.json().quantity).to.eql(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown product → 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{inventoryService}}/api/v1/stock?product=Time Machine",
+              "host": [
+                "{{inventoryService}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stock"
+              ],
+              "query": [
+                {
+                  "key": "product",
+                  "value": "Time Machine"
+                }
+              ]
+            },
+            "description": "Problem Details 404; order-service turns it into 409 for the user.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{orderServiceToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Change stock → 403 (least privilege)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{inventoryService}}/api/v1/stock",
+              "host": [
+                "{{inventoryService}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stock"
+              ]
+            },
+            "description": "PUT needs scope inventory.write AND role ADMIN. order-service only has inventory.read: valid token, not allowed.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{orderServiceToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"product\": \"Wireless Mouse\", \"quantity\": 0}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "order-service may not ask for inventory.write → 400",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{authServer}}/oauth2/token",
+              "host": [
+                "{{authServer}}"
+              ],
+              "path": [
+                "oauth2",
+                "token"
+              ]
+            },
+            "description": "The auth-server refuses a scope the client isn't registered for (invalid_scope).",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{orderServiceClientId}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{orderServiceClientSecret}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials",
+                  "type": "text"
+                },
+                {
+                  "key": "scope",
+                  "value": "inventory.write",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 invalid_scope', () => { pm.response.to.have.status(400); pm.expect(pm.response.json().error).to.eql('invalid_scope'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Tokens that must be refused",
+      "item": [
+        {
+          "name": "No token → 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{inventoryService}}/api/v1/stock?product=Wireless Mouse",
+              "host": [
+                "{{inventoryService}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stock"
+              ],
+              "query": [
+                {
+                  "key": "product",
+                  "value": "Wireless Mouse"
+                }
+              ]
+            },
+            "description": "401 with WWW-Authenticate: Bearer and a Problem Details body.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));",
+                  "pm.test('Bearer challenge', () => pm.expect(pm.response.headers.get('WWW-Authenticate')).to.include('Bearer'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Token for order-batch (orders.read)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{authServer}}/oauth2/token",
+              "host": [
+                "{{authServer}}"
+              ],
+              "path": [
+                "oauth2",
+                "token"
+              ]
+            },
+            "description": "A valid token from the same auth-server, but for the orders API: aud = order-service. Stored in batchAccessToken.",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{batchClientId}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{batchClientSecret}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials",
+                  "type": "text"
+                },
+                {
+                  "key": "scope",
+                  "value": "orders.read",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('token issued', () => pm.response.to.have.status(200));",
+                  "pm.environment.set('batchAccessToken', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A token for order-service's API → 401 (wrong audience)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{inventoryService}}/api/v1/stock?product=Wireless Mouse",
+              "host": [
+                "{{inventoryService}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stock"
+              ],
+              "query": [
+                {
+                  "key": "product",
+                  "value": "Wireless Mouse"
+                }
+              ]
+            },
+            "description": "Signed by our auth-server, not expired, but issued for order-service (aud). inventory-service accepts only tokens issued FOR it: 401 invalid_token. The same happens to a user's token from Postman or the Angular app.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{batchAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));",
+                  "pm.test('invalid_token', () => pm.expect(pm.response.headers.get('WWW-Authenticate')).to.include('invalid_token'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
