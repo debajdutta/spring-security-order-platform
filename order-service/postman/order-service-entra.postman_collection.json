@@ -253,7 +253,7 @@
             "description": "Her token's scp includes Orders.Write (Postman may write), but her role is Reader: scope AND role -> 403.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99,\n  \"region\": \"US\"\n}"
+              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Mechanical Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99,\n  \"region\": \"US\"\n}"
             }
           }
         }
@@ -525,7 +525,7 @@
             "description": "createdBy = ada's oid. Used below to show penn can't change it.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99,\n  \"region\": \"EU\"\n}"
+              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Mechanical Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99,\n  \"region\": \"EU\"\n}"
             }
           }
         }
@@ -678,7 +678,7 @@
             "description": "createdBy = penn's oid (not 'penn'): the identity is the token's oid.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99,\n  \"region\": \"EU\"\n}"
+              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Mechanical Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99,\n  \"region\": \"EU\"\n}"
             }
           }
         },
@@ -1162,7 +1162,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99,\n  \"region\": \"EU\"\n}"
+              "raw": "{\n  \"customerName\": \"Entra Test\",\n  \"product\": \"Mechanical Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 49.99,\n  \"region\": \"EU\"\n}"
             },
             "description": "The application permission is read-only: no orders.write scope, no WRITER role."
           }
