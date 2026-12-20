@@ -60,6 +60,20 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
 		</dependency>
+		<!--
+			OAuth2 client (phase 7): order-service also CALLS another service, inventory-service, with its own access
+			token (Client Credentials grant). Spring Security fetches the token from the auth-server, caches it and
+			renews it before it expires (inventory/InventoryClientConfig). No login: order-service stays an API.
+		-->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security-oauth2-client</artifactId>
+		</dependency>
+		<!-- RestClient (Spring's synchronous HTTP client) with Spring Boot's defaults: used to call inventory-service -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-restclient</artifactId>
+		</dependency>
 
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

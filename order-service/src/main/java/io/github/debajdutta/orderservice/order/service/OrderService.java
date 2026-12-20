@@ -3,6 +3,7 @@ package io.github.debajdutta.orderservice.order.service;
 import io.github.debajdutta.orderservice.common.exception.BusinessRuleException;
 import io.github.debajdutta.orderservice.common.exception.ResourceNotFoundException;
 import io.github.debajdutta.orderservice.common.web.CurrentActorProvider;
+import io.github.debajdutta.orderservice.inventory.StockCheck;
 import io.github.debajdutta.orderservice.order.domain.Order;
 import io.github.debajdutta.orderservice.order.domain.OrderStatus;
 import io.github.debajdutta.orderservice.order.dto.OrderDtos.CreateOrderRequest;
@@ -26,6 +27,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.access.prepost.PreFilter;
 import org.springframework.security.authorization.method.HandleAuthorizationDenied;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
@@ -66,6 +68,7 @@ public class OrderService {
     private final DataScopeProvider dataScope;
     private final OrderResponseMapper responses;
     private final MaskingPolicy masking;
+    private final StockCheck stockCheck;
 
     /**
      * Changing an order: in the caller's regions (else 404), and theirs unless ADMIN (else 403).
@@ -148,10 +151,25 @@ public class OrderService {
         return responses.toResponse(findOrThrow(id));
     }
 
-    /** Only in one of the caller's regions; otherwise 403 (the region is the caller's own input: nothing is hidden). */
-    @Transactional
+    /**
+     * Only in one of the caller's regions; otherwise 403 (the region is the caller's own input: nothing is hidden).
+     * <p>
+     * Then the stock check (phase 7): inventory-service is asked, with order-service's own token, whether the product
+     * is in stock ({@link StockCheck}); not enough → 409, inventory unusable → 503, and no order either way.
+     * The order is in this sequence: region rule first (a caller who may not create here learns nothing about stock),
+     * then the stock check, then the save.
+     * <p>
+     * {@code NOT_SUPPORTED}: no database transaction around the HTTP call, so a slow inventory-service never holds a
+     * database connection (the class default would open one for the whole method). The save runs in its own short
+     * transaction ({@code repository.save} is transactional).
+     * <p>
+     * Known limit: check-then-act. Two orders for the last unit can both pass the check; reserving stock (decrement
+     * with compensation) would close that, and is not part of 7.1.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @PreAuthorize("@dataScope.current().allows(#req.region())")
     public OrderResponse create(CreateOrderRequest req) {
+        stockCheck.requireInStock(req.product(), req.quantity());
         Order order = Order.create(req.customerName(), req.product(), req.quantity(), req.unitPrice(), req.region(),
                 actorProvider.currentActor());
         Order saved = repository.save(order);
