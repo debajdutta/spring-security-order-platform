@@ -1084,9 +1084,12 @@ The page (`features/orders/order-list/`) exists since 1.2; its placeholder is re
   ```
   [orders-ui] ... INFO  router     Navigated to /orders (Orders)
   [orders-ui] ... DEBUG orders     Loading page 1, status all
-  [orders-ui] ... INFO  http       GET /api/v1/orders?page=0&size=10&sort=id,desc -> 200 (37 ms)
+  [orders-ui] ... INFO  http       GET /api/v1/orders -> 200 (37 ms)
   [orders-ui] ... INFO  orders     Showing 10 of 23 orders
   ```
+  The HTTP line shows the path only, without `?page=0&size=10&sort=id,desc`: query parameters are what the user
+  picked or typed, and a future search filter (a customer's name) must not end up in the log. (Until the logging
+  clean-up after phase 6 the line included them.) The page and status are in the `orders` line above.
 
 **How it runs**
 
@@ -1346,8 +1349,8 @@ below).
 
 - Console for a stopped order-service:
   ```
-  [orders-ui] ... WARN  http       GET /api/v1/orders?page=0&size=10&sort=id,desc -> 500 (12 ms)
-  [orders-ui] ... WARN  errors     order-service had a problem (500). Please try again later. (/api/v1/orders?...)
+  [orders-ui] ... WARN  http       GET /api/v1/orders -> 500 (12 ms)
+  [orders-ui] ... WARN  errors     order-service had a problem (500). Please try again later. (/api/v1/orders)
   ```
   (The dev-server proxy answers 500 when it can't reach :8080; without the proxy the browser would report status 0
   and the message would be "No answer from order-service".)

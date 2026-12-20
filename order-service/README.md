@@ -118,7 +118,8 @@ when a token was rejected); a valid token whose scope or role doesn't allow the 
 JSON as other errors.
 
 Roles are taken from the token, so a role change at the auth-server applies with the user's next token (tokens live
-5 minutes). After an auth-server restart its signing key changes and older tokens get 401: get a new one.
+5 minutes). Tokens survive an auth-server restart when it loads its signing key from a keystore (phase 6); without
+one it generates a new key at each start, and older tokens then get 401: get a new one.
 
 **Old user tables (only if your database dates from phase 2).** order-service stores no users any more: they live
 in the auth-server (or in Entra ID), and order-service only reads the user's name and roles from the token. The
@@ -597,7 +598,8 @@ GET  /api/v1/orders -> 401 (2 ms) user=- reason="An error occurred while attempt
   A 401 shows **why** the token was rejected (expired, wrong audience, bad signature), without debug logging,
   and **where the token claims to come from**: its `iss` and the `kid` of its signing key. "No matching key(s)
   found" looks the same for a token from the wrong issuer, from another tenant, or signed with a key the issuer has
-  replaced (our auth-server makes a new key at every restart); `iss` and `kid` tell them apart. Both are read
+  replaced (our auth-server does that at every restart when it runs without its keystore); `iss` and `kid` tell them
+  apart. Both are read
   without verifying the token (it was just rejected), hence the `unverified` label: they are only logged, never
   used, and sanitized like every other value.
 - **Once at startup (INFO), one line per trusted issuer:** how its tokens are checked and read: `Trusted issuer
@@ -624,8 +626,8 @@ GET  /api/v1/orders -> 401 (2 ms) user=- reason="An error occurred while attempt
 | `org.springframework.security.oauth2.server.resource` | TRACE | bearer-token extraction, why a token was rejected |
 | `org.springframework.security.web.access`, `org.springframework.security.authorization` | TRACE | which URL rule matched, each authorization decision (scope, role) |
 | `org.springframework.web` | DEBUG | which controller method handled the request |
-| `org.hibernate.SQL` / `org.hibernate.orm.jdbc.bind` | DEBUG / TRACE | SQL (e.g. the ownership lookup) and its parameters |
-| `io.github.debajdutta.orderservice` | DEBUG | our own code |
+| `org.hibernate.SQL` | DEBUG | SQL statements (e.g. the ownership lookup), with `?` for the values. The bound values are deliberately **not** logged (`org.hibernate.orm.jdbc.bind` stays off): they include customer names |
+| `io.github.debajdutta.orderservice` | DEBUG | our own code, identifiers only: `Listing orders for paige within [EU]`, `Masked [customerName] for paige on 3 order(s)`, `Order search OrderSearchCriteria[customer=<given>, sort=PLACED desc, offset=0, limit=20, regions=[EU]] -> 1 of 1 matches` |
 
 A single logger can also be raised with an environment variable, e.g. `LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_SECURITY=DEBUG ./start.sh`.
 
@@ -636,8 +638,13 @@ A single logger can also be raised with an environment variable, e.g. `LOGGING_L
   control characters into `_` and caps the length; tests try to forge a line.
 - **Personal data:** usernames (`sub`) are personal data. Fine for demo users; in production decide retention and
   access to logs, and consider logging a pseudonymous id (Entra's `oid`) instead of a name.
-- **Debug profile = local only:** at TRACE some loggers print SQL parameters and detailed request data. That's why
-  it's opt-in and should not run in production.
+- **Identifiers, not data:** our log lines name the order by its id (and region, status) and the caller by the
+  token's subject, never the customer's name, the product, amounts, search terms or bodies. A search logs **which**
+  filters were set (`customer=<given>`), not what was typed (`OrderSearchCriteria#toString`). To check a value while
+  debugging, take the id from the log and look the order up (as penn or ada, or in MySQL). Tests:
+  `DataMaskingIntegrationTest` (`theNameNeverAppearsInTheLog`, `searchTermsNeverAppearInTheDebugLog`, at DEBUG).
+- **Debug profile = local only:** it is very noisy and shows request details from Spring's own loggers. It no longer
+  logs SQL parameter values, so personal data stays out even here; still opt-in, not for production.
 
 
 ## API

@@ -38,5 +38,10 @@ build/
 auth-server/secrets/
 *.p12
 
+### Diagnostic dumps (Actuator heapdump / threaddump, jcmd): they can hold tokens, passwords and personal data ###
+*.hprof
+threaddump*.json
+heapdump*
+
 ### macOS ###
 .DS_Store

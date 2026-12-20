@@ -23,7 +23,7 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 > Readers see the customer's name masked and may not filter or sort by it (OWASP API3). One table-driven test proves
 > who can do what, on which data, for both token issuers (see the order-service README, *Data-level access*).
 
-> **Phase 6 in progress (this branch):** auth-server persistence. Step 6.1: the auth-server's users and roles in its
+> **Phase 6 complete (`v0.6.0-phase6`):** auth-server persistence. Step 6.1: the auth-server's users and roles in its
 > own database (`auth_db`), in Spring Security's standard tables; see the auth-server README, *Where users are stored*.
 > Step 6.2: clients and authorizations in `auth_db` too, and a signing key loaded from a keystore, so tokens survive an
 > auth-server restart; see the auth-server README, *Where clients, authorizations and the signing key are stored*.
@@ -162,7 +162,8 @@ and the auth-server in `auth-server/`.
 | `phase5-step6` | The access matrix: one table-driven test (`AccessMatrixIntegrationTest`, 53 cases) for every caller kind (Reader, Writer, Entra Writer, Admin, application, no role) × operation × own / other region; the same matrix as a table in the order-service README | `./mvnw test -Dtest=AccessMatrixIntegrationTest` → 53 tests pass | [step 5.6](https://github.com/debajdutta/spring-security-order-platform/compare/phase5-step5...phase5-step6) |
 | `v0.5.0-phase5` | Phase 5 complete: final READMEs and comments. **The version to check out to try phase 5** | Everything above, in one version | [wrap-up](https://github.com/debajdutta/spring-security-order-platform/compare/phase5-step6...v0.5.0-phase5) |
 | `phase6-step1` | auth-server users in its own database `auth_db` (MySQL; H2 in tests): Spring Security's standard `users` / `authorities` tables (`schema.sql`), `JdbcUserDetailsManager`, demo users created only when missing; `auth-server/start.sh` + `.env.local` | In `auth_db`: disable noah → his sign-in fails; change paige's role → her next token carries it | [step 6.1](https://github.com/debajdutta/spring-security-order-platform/compare/v0.5.0-phase5...phase6-step1) |
-| `phase6-step2` | auth-server clients and authorizations in `auth_db` (Spring Security's standard `oauth2_*` tables, `JdbcRegisteredClientRepository` / `JdbcOAuth2AuthorizationService`), demo clients created only when missing; signing key from a PKCS12 keystore (`scripts/create-signing-key.sh`, git-ignored) with an RFC 7638 thumbprint `kid` | Get a token, restart the auth-server: same `kid` at `/oauth2/jwks`, and the token still gets 200 from order-service | [step 6.2](https://github.com/debajdutta/spring-security-order-platform/compare/phase6-step1...phase6-step2) |
+| `phase6-step2` | auth-server clients and authorizations in `auth_db` (Spring Security's standard `oauth2_*` tables, `JdbcRegisteredClientRepository` / `JdbcOAuth2AuthorizationService`), demo clients created only when missing; signing key from a PKCS12 keystore (`auth-server/scripts/create-signing-key.sh`, git-ignored) with an RFC 7638 thumbprint `kid` | Get a token, restart the auth-server: same `kid` at `/oauth2/jwks`, and the token still gets 200 from order-service | [step 6.2](https://github.com/debajdutta/spring-security-order-platform/compare/phase6-step1...phase6-step2) |
+| `v0.6.0-phase6` | Phase 6 complete: users, clients, authorizations and the signing key survive an auth-server restart. **The version to check out to try phase 6** | Everything above, in one version | [all of phase 6](https://github.com/debajdutta/spring-security-order-platform/compare/v0.5.0-phase5...v0.6.0-phase6) |
 | `side-angular-spa` | Side track (merged): `orders-ui`, an Angular 21 browser client. Sign in with Entra (MSAL, PKCE, redirect bridge), guard + token only to `/api/v1/*`, same rules seen by users (Penn / Paige / Noah), security review, 116 tests. order-service unchanged | [orders-ui/README.md](orders-ui/README.md) quick start | [side track](https://github.com/debajdutta/spring-security-order-platform/compare/v0.5.0-phase5...side-angular-spa) |
 
 Notes for older tags:
@@ -199,9 +200,16 @@ Notes for older tags:
   - [x] Wrap-up: final READMEs, merged to `main` as `v0.5.0-phase5`
 - [x] *Side track (done, branch `assignment/angular-spa`, tag `side-angular-spa`, **merged**): browser client:* an Angular single-page app (`orders-ui/`) that signs in with Microsoft Entra (Authorization Code + PKCE) and calls order-service under the same rules (scopes, roles, regions, masking); order-service unchanged. See [orders-ui/README.md](orders-ui/README.md)
 - [ ] *Side track (planned): business rules:* where different kinds of rules belong (domain, decision tables / rule engine, policy engine), with an explainable decision layer
-- [ ] **Phase 6: auth-server persistence** *(in progress)*
+- [x] **Phase 6: auth-server persistence**: the auth-server keeps its state across restarts
   - [x] Step 6.1: users in the auth-server's own database (`auth_db`, Spring Security's standard tables)
   - [x] Step 6.2: clients and authorizations in the database; a signing key loaded from a keystore
-- [ ] Database migrations with Flyway (replace `ddl-auto=update`)
-- [ ] OpenAPI documentation
-- [ ] Containers (docker-compose for both services and MySQL) and a CI pipeline
+  - [x] Wrap-up: merged to `main` as `v0.6.0-phase6`
+- [ ] **Phase 7: service-to-service (east-west)**
+  - [ ] Step 7.1: a second service (`inventory-service`); order-service calls it with its own token (Client Credentials, least privilege, safe failure)
+  - [ ] Step 7.2: mTLS between the services (a local CA, one certificate per service)
+  - [ ] Step 7.3 (optional): certificate-bound access tokens (RFC 8705)
+- [ ] **Phase 8: the front door (north-south)**: Spring Cloud Gateway (WebFlux) as a backend-for-frontend
+  - [ ] Gateway routes and access log; sign-in at the gateway (tokens stay on the server, the browser gets a cookie); CSRF, cookies, logout; optional Redis sessions and rate limiting
+  - [ ] orders-ui switched to the gateway (MSAL removed: no token in the browser)
+- [ ] **Phase 9: OpenAPI and containers**: generated API documentation (secured), a Dockerfile per service and docker-compose for the whole platform
+- Later, not planned in detail yet: database migrations with Flyway (replace `ddl-auto=update`), a CI pipeline, token exchange (on behalf of the user), securing messaging with Kafka

@@ -9,7 +9,7 @@ terraform {
       source  = "hashicorp/azuread"
       version = "~> 3.10"
     }
-    # Writes the Angular app's local, git-ignored config file (src/environments/entra.local.ts)
+    # Writes the Angular app's local, git-ignored config file (public/entra.json; step 3.1 wrote src/environments/entra.local.ts)
     local = {
       source  = "hashicorp/local"
       version = "~> 2.5"

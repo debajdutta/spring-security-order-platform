@@ -5,7 +5,8 @@ Our own **OAuth2 / OpenID Connect authorization server**, built with Spring Auth
 validates those tokens instead of checking passwords itself. A separate service with its own build,
 port (**9000**) and its own database (`auth_db`: users, clients, authorizations).
 
-Part of [**spring-security-order-platform**](../README.md) (built in phase 3). See the root README for the overview and roadmap.
+Part of [**spring-security-order-platform**](../README.md): built in phase 3, its state (users, clients, authorizations,
+signing key) made persistent in phase 6. See the root README for the overview and roadmap.
 
 ## Run
 
@@ -285,8 +286,10 @@ the id of the key in `/oauth2/jwks` that signed it. The **claims** include:
 |---|---|---|
 | `iss` | `http://localhost:9000` | who issued the token; order-service will only accept this issuer |
 | `sub` | `order-batch` | who the token is about: here the client itself, as no user is involved |
-| `aud` | `order-batch` | the client it was issued to |
+| `aud` | `["order-service"]` | the API it is for (the owner of the `orders.*` scopes); order-service rejects tokens without it |
+| `client_id` | `order-batch` | the app that asked for the token |
 | `scope` | `["orders.read"]` | what the client may do |
+| `roles` | `["READER"]` | the client's **application role** (see *Application roles* above) |
 | `iat`, `exp` | timestamps | valid for 5 minutes |
 
 Things to try: a wrong secret → `401 invalid_client`; `scope=orders.write` → `400 invalid_scope`
@@ -385,6 +388,5 @@ Passwords and tokens are never logged.
 - Access tokens carry the user's roles, or a client's **application roles**; **audience** = the API owning the
   scopes, plus `client_id`
 - Logging: access log (secrets never logged), security events (sign-ins, failures, issued tokens), `debug` profile
-
 - Clients, authorizations and consents stored in `auth_db` (standard `oauth2_*` tables); the signing key loaded from
   a PKCS12 keystore with a thumbprint `kid`, so tokens survive a restart
