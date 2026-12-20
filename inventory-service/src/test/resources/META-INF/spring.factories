@@ -1,0 +1,2 @@
+# Test only: every test context uses the in-memory test certificates (support/TestCertificates)
+org.springframework.boot.EnvironmentPostProcessor=io.github.debajdutta.inventoryservice.support.TestCertificates

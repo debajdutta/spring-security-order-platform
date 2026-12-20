@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start inventory-service locally: run the tests, then start the app (port 8082).
+# Start inventory-service locally: run the tests, then start the app (https://localhost:8082, mutual TLS).
 # Usage: ./start.sh            (tests + run)
 #        ./start.sh --skip-tests
 set -euo pipefail
@@ -12,6 +12,12 @@ if [[ -f .env.local ]]; then
   set -a; source .env.local; set +a
 fi
 : "${INVENTORY_DB_PASSWORD:?INVENTORY_DB_PASSWORD not set - add it to .env.local}"
+
+# HTTPS with mutual TLS: this service's certificate and the platform CA (phase 7.2).
+CERTS_DIR="${CERTS_DIR:-../certs/dev}"
+for FILE in inventory-service.crt inventory-service.key ca.crt; do
+  [[ -f "${CERTS_DIR}/${FILE}" ]] || { echo "${CERTS_DIR}/${FILE} not found: run ../certs/generate-dev-certs.sh first"; exit 1; }
+done
 
 # Callers' tokens come from the auth-server (http://localhost:9000 by default; override with AUTH_ISSUER_URI).
 # It needn't be running for this service to start: its keys are fetched on the first token.

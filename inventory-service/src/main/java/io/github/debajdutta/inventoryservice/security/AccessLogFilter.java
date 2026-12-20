@@ -19,11 +19,13 @@ import org.springframework.web.filter.OncePerRequestFilter;
 /**
  * One line per request, after it was handled:
  * <pre>
- *   INFO  GET /api/v1/stock -&gt; 200 (12 ms) client=order-service sub=order-service scopes=[inventory.read] roles=[]
- *   INFO  GET /api/v1/stock -&gt; 401 (3 ms) client=- reason="An error occurred while attempting to decode the Jwt: ..."
+ *   INFO  GET /api/v1/stock -&gt; 200 (12 ms) workload=order-service client=order-service sub=order-service scopes=[inventory.read] roles=[]
+ *   INFO  GET /api/v1/stock -&gt; 401 (3 ms) workload=order-service client=- reason="An error occurred while attempting to decode the Jwt: ..."
+ *   INFO  GET /api/v1/stock -&gt; 403 (1 ms) workload=reporting-service client=-
  * </pre>
  * What is logged: the method, the <b>path</b> (never the query string: {@code ?product=...} is input), the status,
- * the duration, and who called by identifiers from the token ({@code client_id}, {@code sub}) with its rights. Never
+ * the duration, the calling <b>workload</b> (its TLS client certificate's CN, from {@link ClientCertificateFilter}),
+ * and who called by identifiers from the token ({@code client_id}, {@code sub}) with its rights. Never
  * the token itself or request bodies. Every value from the token or request goes through {@link LogSafe}.
  * Logger {@value #LOGGER} (raise it to WARN to silence it). {@code /actuator/health} is skipped (probe noise).
  */
@@ -51,7 +53,9 @@ class AccessLogFilter extends OncePerRequestFilter {
 		finally {
 			long ms = (System.nanoTime() - start) / 1_000_000;
 			log.info("{} {} -> {} ({} ms) {}", request.getMethod(), LogSafe.value(request.getRequestURI()),
-					response.getStatus(), ms, caller(request));
+					response.getStatus(), ms,
+					"workload=" + LogSafe.value(request.getAttribute(ClientCertificateFilter.WORKLOAD_ATTRIBUTE)) + " "
+							+ caller(request));
 		}
 	}
 

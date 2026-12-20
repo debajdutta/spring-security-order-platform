@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "5b902976-e3c9-406c-a359-c42811b29afd",
     "name": "inventory-service (phase 7: service-to-service)",
-    "description": "inventory-service (http://localhost:8082) is called by order-service with order-service's OWN token (Client Credentials), never a user's token.\n\nRun the requests top to bottom (the auth-server on :9000 and inventory-service on :8082 must be running). The first request gets a token as the client order-service, the way order-service itself does; the others show what that token may and may not do, and that a token meant for another API is refused.\n\nEnvironment: inventory-service local.",
+    "description": "inventory-service (https://localhost:8082, mutual TLS) is called by order-service with order-service's OWN token (Client Credentials), never a user's token.\n\nFirst (once): Postman Settings > Certificates: CA certificates = certs/dev/ca.crt; Client certificates: host localhost, port 8082, CRT certs/dev/postman.crt, KEY certs/dev/postman.key (from certs/generate-dev-certs.sh). Without a client certificate every request to inventory-service fails during the TLS handshake.\n\nRun the requests top to bottom (the auth-server on :9000 and inventory-service on :8082 must be running). The first request gets a token as the client order-service, the way order-service itself does; the others show what that token may and may not do, and that a token meant for another API is refused.\n\nEnvironment: inventory-service local.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [

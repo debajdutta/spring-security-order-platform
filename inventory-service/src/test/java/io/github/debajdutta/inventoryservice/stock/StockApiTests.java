@@ -3,6 +3,7 @@ package io.github.debajdutta.inventoryservice.stock;
 import java.util.List;
 
 import io.github.debajdutta.inventoryservice.security.InventoryTokenAuthorities;
+import io.github.debajdutta.inventoryservice.support.TestPki;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -12,6 +13,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.x509;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -19,8 +21,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * The stock API and who may use it. Requests carry ready-made tokens ({@code jwt()}): signature, issuer and audience
- * are checked by the decoder, tested separately (security/TokenValidatorTests); here, what the rights allow.
+ * The stock API and who may use it. Requests carry ready-made tokens ({@code jwt()}) and the caller's client
+ * certificate ({@code x509()}, as the TLS layer would pass it on). Signature, issuer and audience are checked by the
+ * decoder, tested separately (security/TokenValidatorTests, and end to end over real TLS in
+ * security/MtlsHandshakeTests); here, what the rights and the workload allow.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -58,7 +62,7 @@ class StockApiTests {
 
 	@Test
 	void noTokenIs401WithBearerChallenge() throws Exception {
-		mvc.perform(get("/api/v1/stock").param("product", "Desk Lamp"))
+		mvc.perform(get("/api/v1/stock").param("product", "Desk Lamp").with(orderServiceCertificate()))
 				.andExpect(status().isUnauthorized())
 				.andExpect(header().string("WWW-Authenticate", org.hamcrest.Matchers.startsWith("Bearer")))
 				.andExpect(jsonPath("$.status").value(401));
@@ -108,8 +112,25 @@ class StockApiTests {
 	}
 
 	@Test
-	void healthIsPublic() throws Exception {
-		mvc.perform(get("/actuator/health")).andExpect(status().isOk());
+	void healthNeedsNoToken() throws Exception {
+		mvc.perform(get("/actuator/health").with(orderServiceCertificate())).andExpect(status().isOk());
+	}
+
+	@Test
+	void validTokenWithoutClientCertificateIs403() throws Exception {
+		mvc.perform(get("/api/v1/stock").param("product", "Desk Lamp")
+						.with(jwt().jwt(t -> t.subject("order-service").claim("scope", "inventory.read"))))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.detail").value("A client certificate from the platform CA is required."));
+	}
+
+	@Test
+	void workloadNotOnTheListIs403EvenWithAValidToken() throws Exception {
+		mvc.perform(get("/api/v1/stock").param("product", "Desk Lamp")
+						.with(x509(TestPki.get().reportingService().certificate()))
+						.with(jwt().jwt(t -> t.subject("order-service").claim("scope", "inventory.read"))))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.detail").value("This workload is not allowed to call inventory-service."));
 	}
 
 	/** order-service's token as the auth-server issues it: Client Credentials, scope inventory.read, no roles. */
@@ -117,9 +138,16 @@ class StockApiTests {
 		return token("order-service", "inventory.read", List.of());
 	}
 
+	/** A token with these rights, sent over a connection with order-service's client certificate. */
 	static RequestPostProcessor token(String client, String scope, List<String> roles) {
-		return jwt().jwt(t -> t.subject(client).claim("client_id", client).claim("scope", scope)
+		RequestPostProcessor token = jwt().jwt(t -> t.subject(client).claim("client_id", client).claim("scope", scope)
 						.claim("aud", List.of("inventory-service")).claim("roles", roles))
 				.authorities(new InventoryTokenAuthorities());
+		return request -> token.postProcessRequest(orderServiceCertificate().postProcessRequest(request));
+	}
+
+	/** The client certificate the TLS layer verified (the workload order-service, from our CA). */
+	static RequestPostProcessor orderServiceCertificate() {
+		return x509(TestPki.get().orderService().certificate());
 	}
 }

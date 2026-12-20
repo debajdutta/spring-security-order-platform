@@ -29,18 +29,19 @@ final class ProblemDetailsSecurityHandlers {
 		return (request, response, ex) -> {
 			request.setAttribute(AccessLogFilter.AUTH_ERROR_ATTRIBUTE, ex.getMessage());
 			bearerChallenge.commence(request, response, ex);
-			write(request, response, 401, "Unauthorized",
+			problem(request, response, 401, "Unauthorized",
 					"Authentication is required: send a valid access token issued for inventory-service.");
 		};
 	}
 
 	/** 403: a valid token whose scopes or roles don't cover this operation (e.g. order-service changing stock). */
 	static AccessDeniedHandler forbidden() {
-		return (request, response, ex) -> write(request, response, 403, "Forbidden",
+		return (request, response, ex) -> problem(request, response, 403, "Forbidden",
 				"The access token is valid, but its scopes or roles do not allow this operation.");
 	}
 
-	private static void write(HttpServletRequest request, HttpServletResponse response, int status, String title,
+	/** Writes a Problem Details body; also used by {@link ClientCertificateFilter} for a workload that isn't allowed. */
+	static void problem(HttpServletRequest request, HttpServletResponse response, int status, String title,
 			String detail) throws IOException {
 		response.setStatus(status);
 		response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);

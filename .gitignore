@@ -37,6 +37,9 @@ build/
 # auth-server token signing key (scripts/create-signing-key.sh)
 auth-server/secrets/
 *.p12
+# development CA and workload certificates for mutual TLS (certs/generate-dev-certs.sh): private keys
+certs/dev/
+*.key
 
 ### Diagnostic dumps (Actuator heapdump / threaddump, jcmd): they can hold tokens, passwords and personal data ###
 *.hprof
