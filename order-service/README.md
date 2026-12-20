@@ -21,12 +21,12 @@ See the [root README](../README.md) for the platform overview, the phases, tags 
 - **Optimistic locking** (`@Version`) so concurrent updates can't silently overwrite each other
 - **Actuator** endpoints for health (including DB), info, metrics and mappings
 - **100 sample orders** generated on startup for realistic testing
-- **Calls inventory-service as itself** (phase 7): before an order is created, a stock check with order-service's own access token (OAuth2 Client Credentials), cached and renewed; 409 when out of stock, 503 and no order when stock can't be checked
+- **Calls inventory-service as itself** (phase 7): before an order is created, a stock check with order-service's own access token (OAuth2 Client Credentials), cached and renewed, over **mutual TLS** (its own client certificate); 409 when out of stock, 503 and no order when stock can't be checked
 - **Integration tests** against an in-memory database (business rules, search, and the full access policy with tokens), plus a Postman collection
 
 ## Quick start
 
-Prerequisites: JDK 21, MySQL 8 reachable on `localhost:3306` (Docker is fine), the [auth-server](../auth-server/) running on port 9000 (it issues the tokens), and, to create orders, [inventory-service](../inventory-service/) on port 8082 (phase 7: without it, creating an order answers 503; everything else works).
+Prerequisites: JDK 21, MySQL 8 reachable on `localhost:3306` (Docker is fine), the [auth-server](../auth-server/) running on port 9000 (it issues the tokens), and, to create orders, [inventory-service](../inventory-service/) on port 8082 (phase 7: without it, creating an order answers 503; everything else works). For the mutual-TLS call to inventory-service, the development certificates: `./certs/generate-dev-certs.sh` once, from the repository root (`start.sh` stops with a hint if they're missing).
 
 ```bash
 # 1. Create the database (once). Run in your MySQL container/client as root:
@@ -52,6 +52,11 @@ Check it is up: <http://localhost:8080/actuator/health> should report `"status":
 OAuth 2.0: in its **Authorization** tab click **Get New Access Token**, sign in as `ada` / `password`, then **Use Token**.
 The **Security** folder has a subfolder per user (paige, noah, penn, ada), each with its own token; to switch user, sign out
 at <http://localhost:9000/logout> first. If the browser stops at "Your call is authenticated", allow pop-ups for `oauth.pstmn.io`.
+
+**Creating an order needs inventory-service running** (phase 7: stock check, over mutual TLS). The requests order products
+that exist in its demo stock ("Mechanical Keyboard", "Desk Lamp", "Laptop Stand"); *penn* also orders the sold-out
+"Standing Desk" and gets **409**. A product inventory doesn't know answers 409 too; with inventory-service stopped,
+creating answers 503.
 
 **Run the Security folder top to bottom.** Its folders pass order IDs on: *ada – setup* saves `adaOrderId`,
 *penn* saves `pennOrderId`, and the last folder, *ada*, deletes both (cleanup). Two traps:
@@ -620,6 +625,26 @@ POST /api/v1/orders (user's token, aud order-service)
   If inventory-service answers 401/403, the cached token is dropped and the next call gets a new one.
 - **Timeouts** on both calls (token and stock): 2 s to connect, 3 s to read.
 
+**Mutual TLS to inventory-service (step 7.2).** The stock call goes to `https://localhost:8082`, and order-service
+presents its **client certificate** (`CN=order-service`, from `certs/dev/`). inventory-service accepts only workloads
+with a certificate from the platform CA and checks the name against its allow-list; order-service in turn trusts
+**only the platform CA** for this connection, so a server with another certificate can't pose as inventory-service.
+The essential configuration:
+```properties
+app.inventory.base-url=https://localhost:8082
+app.inventory.ssl-bundle=inventory-client
+spring.ssl.bundle.pem.inventory-client.keystore.certificate=file:${CERTS_DIR:../certs/dev}/order-service.crt
+spring.ssl.bundle.pem.inventory-client.keystore.private-key=file:${CERTS_DIR:../certs/dev}/order-service.key
+spring.ssl.bundle.pem.inventory-client.truststore.certificate=file:${CERTS_DIR:../certs/dev}/ca.crt
+```
+`InventoryClientConfig` builds the inventory `RestClient`'s request factory from that bundle plus the timeouts
+(Spring Boot's `ClientHttpRequestFactoryBuilder` + `HttpClientSettings.withSslBundle`); the token request to the
+auth-server doesn't use it. At startup:
+```
+INFO ... Inventory client: https://localhost:8082, client certificate CN=order-service (expires 2027-12-20T...), trusting the platform CA only
+```
+After renewing order-service's certificate, restart order-service (inventory-service reloads its own automatically).
+
 **What the user sees** ([`inventory/InventoryStockCheck`](src/main/java/io/github/debajdutta/orderservice/inventory/InventoryStockCheck.java)):
 
 | Situation | Answer | order-service log |
@@ -629,6 +654,7 @@ POST /api/v1/orders (user's token, aud order-service)
 | inventory-service down, slow (timeout) or failing (5xx) | **503** + `Retry-After: 30`, "Stock can't be checked right now..." | `WARN Stock check failed: inventory-service unreachable or failing (ResourceAccessException) -> 503` |
 | no token (auth-server down, or it refused the client) | 503 | `WARN Stock check failed: no token for inventory-service (invalid_client) -> 503` |
 | inventory-service refuses the token (401/403) | 503 | `ERROR Stock check refused by inventory-service (403): check order-service's client and scopes -> 503` |
+| mutual TLS fails (certificate refused, inventory's certificate not trusted, expired) | 503 | `WARN Stock check failed: TLS handshake with inventory-service failed (certificate or trust) -> 503` |
 
 **Fail closed:** when stock can't be checked, no order is created. "Create it anyway" would let orders through exactly
 when a dependency is down and nobody is looking. The check runs **outside a database transaction**, so a slow
@@ -640,7 +666,8 @@ inventory-service never holds a database connection. The log lines name the quan
   if the order fails): a write scope and compensation, a saga.
 - **Replacing an order (`PUT`) doesn't check stock**; only creating does.
 - **No retries or circuit breaker:** a retried `POST` could create an order twice without an idempotency key.
-- **Plain HTTP between the services:** mutual TLS comes in step 7.2.
+- **The token isn't bound to the certificate:** a stolen token still needs one of our certificates, but any of them.
+  Certificate-bound tokens (RFC 8705) are step 7.3 (optional).
 
 Whichever issuer signs the **users** in (`auth-server`, `entra` or both), order-service's own identity is at the
 auth-server. With Entra, the equivalent would be an application permission on an inventory API registration.
@@ -725,8 +752,10 @@ Base path: `/api/v1`. Request and response bodies are JSON.
 Create request example:
 
 ```json
-{ "customerName": "Jane Doe", "product": "27-inch Monitor", "quantity": 2, "unitPrice": 249.99, "region": "EU" }
+{ "customerName": "Jane Doe", "product": "Laptop Stand", "quantity": 2, "unitPrice": 49.99, "region": "EU" }
 ```
+The product must be in inventory-service's stock (its demo stock: inventory-service README); "27-inch Monitor" and
+"Standing Desk" are sold out (409).
 
 Ops endpoints (not versioned): `/actuator/health`, `/actuator/info`, `/actuator/metrics`, `/actuator/mappings`.
 
@@ -816,7 +845,8 @@ Settings are in `src/main/resources/application.properties`; database values com
 | `AUTH_AUDIENCE` | `order-service` | The audience its tokens must carry |
 | `SPRING_PROFILES_ACTIVE` | *(none → `auth-server`)* | Which token issuers are trusted (`auth-server`, `entra`, or both) and `debug` logging |
 | `ENTRA_ISSUER_URI`, `ENTRA_API_CLIENT_ID` | *(none; profile `entra`)* | Entra's issuer and the API's client ID, from `infra/entra/generated/entra.env` |
-| `INVENTORY_BASE_URL` | `http://localhost:8082` | inventory-service (`app.inventory.base-url`); timeouts `app.inventory.connect-timeout` 2s, `read-timeout` 3s |
+| `INVENTORY_BASE_URL` | `https://localhost:8082` | inventory-service (`app.inventory.base-url`); timeouts `app.inventory.connect-timeout` 2s, `read-timeout` 3s |
+| `CERTS_DIR` | `../certs/dev` | order-service's client certificate and the platform CA for the mutual-TLS call (`certs/generate-dev-certs.sh`) |
 | `ORDER_SERVICE_CLIENT_SECRET` | `order-service-secret` (demo) | order-service's client secret at the auth-server, for its own token; must match the auth-server's `APP_ORDER_SERVICE_CLIENT_SECRET` |
 
 Sample data is deterministic and existing rows are never changed. To regenerate: `TRUNCATE TABLE orders;` and restart.
@@ -840,8 +870,12 @@ Business tests run as a mock admin. No auth-server and no inventory-service are 
 `inventory/FakeStockCheck` (in `src/test`) answers the stock check, "in stock" unless a test says otherwise.
 `InventoryStockCheckTest` runs the real HTTP client against a mock inventory-service (`MockRestServiceServer`):
 order-service's own token in the request, product names encoded, and every answer mapped (200, 404 → 409, 5xx /
-timeout / 401 / 403 / no token → 503). `OrderStockCheckIntegrationTest`: 201 / 409 / 503 with no order saved, and the
-region rule checked before the stock.
+timeout / 401 / 403 / no token → 503). `InventoryMtlsClientTest` runs it over **real HTTPS** against a small JDK
+HTTPS server that requires a client certificate: order-service's certificate is presented (the server sees
+`CN=order-service`), a server with a certificate from another CA isn't trusted (503), and without a client certificate
+the connection is refused (503). Test certificates are created in memory (`support/TestPki`; no private keys committed),
+and `support/TestCertificates` points the app's SSL bundle at them, so tests don't need `certs/dev/`.
+`OrderStockCheckIntegrationTest`: 201 / 409 / 503 with no order saved, and the region rule checked before the stock.
 
 ## History and roadmap
 

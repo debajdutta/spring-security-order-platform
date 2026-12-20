@@ -48,7 +48,7 @@ class InventoryStockCheckTest {
             .tokenUri("http://localhost:9000/oauth2/token").scope("inventory.read")
             .build();
     private static final InventoryProperties PROPERTIES = new InventoryProperties("http://inventory.test", "inventory",
-            Duration.ofSeconds(2), Duration.ofSeconds(3));
+            Duration.ofSeconds(2), Duration.ofSeconds(3), "inventory-client");
 
     private final AtomicReference<OAuth2AuthorizeRequest> tokenRequest = new AtomicReference<>();
     private final OAuth2AuthorizedClientService authorizedClients =
