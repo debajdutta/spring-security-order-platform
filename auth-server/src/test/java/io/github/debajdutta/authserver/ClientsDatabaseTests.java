@@ -65,7 +65,7 @@ class ClientsDatabaseTests {
 	void demoClientsAreInTheDatabase() {
 		List<String> ids = jdbc.queryForList(
 				"SELECT client_id FROM oauth2_registered_client ORDER BY client_id", String.class);
-		assertThat(ids).containsExactly("order-batch", "postman");
+		assertThat(ids).containsExactly("order-batch", "order-service", "postman");
 		assertThat(clients.findByClientId("postman").getClientSettings().isRequireProofKey()).isTrue();
 		assertThat(clients.findByClientId("order-batch").getScopes()).containsExactly("orders.read");
 	}
@@ -83,8 +83,8 @@ class ClientsDatabaseTests {
 	@Test
 	void seedingAgainCreatesNothing(CapturedOutput output) {
 		assertThat(seeder.seed()).isZero();
-		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM oauth2_registered_client", Integer.class)).isEqualTo(2);
-		assertThat(output).contains("Clients: 2 in database (created 0)").doesNotContain("{bcrypt}");
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM oauth2_registered_client", Integer.class)).isEqualTo(3);
+		assertThat(output).contains("Clients: 3 in database (created 0)").doesNotContain("{bcrypt}");
 	}
 
 	@Test

@@ -1,5 +1,6 @@
 package io.github.debajdutta.orderservice.common.exception;
 
+import io.github.debajdutta.orderservice.inventory.StockCheckUnavailableException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
@@ -85,6 +86,17 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         pd.setTitle("Validation error");
         pd.setProperty("errors", fieldErrors);
         return ResponseEntity.badRequest().body(pd);
+    }
+
+    /**
+     * Stock couldn't be checked (inventory-service or the auth-server unusable): 503 with Retry-After, and no order was
+     * created. Already logged with its cause by InventoryStockCheck, so not logged again here.
+     */
+    @ExceptionHandler(StockCheckUnavailableException.class)
+    public ResponseEntity<ProblemDetail> handleStockCheckUnavailable(StockCheckUnavailableException ex) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
+        pd.setTitle("Stock check unavailable");
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header(HttpHeaders.RETRY_AFTER, "30").body(pd);
     }
 
     /** Safety net: never leak stack traces to the client. */

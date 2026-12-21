@@ -55,7 +55,7 @@ public class Order {
 
     /**
      * Where the order belongs; set at creation and never changed (no setter: moving an order between regions is a
-     * business decision of its own). Data-level access is per region (phase 5).
+     * business decision of its own). Data-level access is per region.
      * Nullable in the database only because ddl-auto=update can't add a NOT NULL column to a table with rows; rows
      * from before the column existed are filled in once at startup (SampleDataLoader). The API always requires it.
      */

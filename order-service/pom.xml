@@ -27,6 +27,7 @@
 		<url/>
 	</scm>
 	<properties>
+		<bouncycastle.version>1.87</bouncycastle.version>
 		<java.version>21</java.version>
 	</properties>
 	<dependencies>
@@ -59,6 +60,20 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+		</dependency>
+		<!--
+			OAuth2 client: order-service also CALLS another service, inventory-service, with its own access
+			token (Client Credentials grant). Spring Security fetches the token from the auth-server, caches it and
+			renews it before it expires (inventory/InventoryClientConfig). No login: order-service stays an API.
+		-->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security-oauth2-client</artifactId>
+		</dependency>
+		<!-- RestClient (Spring's synchronous HTTP client) with Spring Boot's defaults: used to call inventory-service -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-restclient</artifactId>
 		</dependency>
 
 		<dependency>
@@ -110,6 +125,16 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<!--
+			Creates test certificates at test time (a CA, server and client certificates, a foreign CA) for the
+			mutual-TLS tests: no private keys are committed (support/TestPki).
+		-->
+		<dependency>
+			<groupId>org.bouncycastle</groupId>
+			<artifactId>bcpkix-jdk18on</artifactId>
+			<version>${bouncycastle.version}</version>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>

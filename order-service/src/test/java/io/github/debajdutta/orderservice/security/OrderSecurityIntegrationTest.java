@@ -74,7 +74,7 @@ class OrderSecurityIntegrationTest {
     @BeforeEach
     void setUp() {
         orders.deleteAll();
-        // Data-level access (phase 5): every order here is EU, so the callers get an EU grant (ADMIN needs none)
+        // Data-level access: every order here is EU, so the callers get an EU grant (ADMIN needs none)
         grants.deleteAll();
         for (String principal : List.of("paige", "penn", "order-batch")) {
             grants.save(RegionGrant.of(principal, Region.EU, "test"));

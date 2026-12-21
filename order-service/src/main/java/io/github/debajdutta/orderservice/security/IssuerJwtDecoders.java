@@ -40,11 +40,20 @@ public class IssuerJwtDecoders {
     private static JwtDecoder create(TrustedIssuersProperties.Issuer issuer) {
         return new SupplierJwtDecoder(() -> {
             NimbusJwtDecoder decoder = JwtDecoders.fromIssuerLocation(issuer.issuerUri());
-            OAuth2TokenValidator<Jwt> audience = new JwtClaimValidator<List<String>>("aud",
-                    aud -> aud != null && aud.contains(issuer.audience()));
-            decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-                    JwtValidators.createDefaultWithIssuer(issuer.issuerUri()), audience));
+            decoder.setJwtValidator(tokenValidator(issuer));
             return decoder;
         });
+    }
+
+    /**
+     * The checks after the signature, for one issuer: Spring's defaults ({@code typ}, {@code exp}/{@code nbf} with 60 s
+     * skew, a certificate binding if the token has one), the issuer's {@code iss}, and the audience this API expects
+     * from that issuer. The audience check is ours: Spring doesn't add it. Package-private so
+     * {@code IssuerTokenValidatorTest} tests exactly what the decoders use.
+     */
+    static OAuth2TokenValidator<Jwt> tokenValidator(TrustedIssuersProperties.Issuer issuer) {
+        OAuth2TokenValidator<Jwt> audience = new JwtClaimValidator<List<String>>("aud",
+                aud -> aud != null && aud.contains(issuer.audience()));
+        return new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefaultWithIssuer(issuer.issuerUri()), audience);
     }
 }

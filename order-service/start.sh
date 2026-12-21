@@ -14,6 +14,12 @@ fi
 : "${DB_USERNAME:?DB_USERNAME not set - add it to .env.local}"
 : "${DB_PASSWORD:?DB_PASSWORD not set - add it to .env.local}"
 
+# Mutual TLS to inventory-service: order-service's client certificate and the platform CA.
+CERTS_DIR="${CERTS_DIR:-../certs/dev}"
+for FILE in order-service.crt order-service.key ca.crt; do
+  [[ -f "${CERTS_DIR}/${FILE}" ]] || { echo "${CERTS_DIR}/${FILE} not found: run ../certs/generate-dev-certs.sh first"; exit 1; }
+done
+
 # Users sign in at the authorization server (auth-server, http://localhost:9000 by default;
 # override with AUTH_ISSUER_URI). Start it before calling the API with a token.
 #

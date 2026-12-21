@@ -24,6 +24,12 @@ describe('toApiError', () => {
     );
   });
 
+  it('uses the detail of a 503 (a service order-service needs is down)', () => {
+    const e = toApiError(error(503, { title: 'Stock check unavailable', detail: "Stock can't be checked right now. Please try again in a moment." }));
+    expect(e.message).toBe("Temporarily unavailable (503): Stock can't be checked right now. Please try again in a moment.");
+    expect(e.isSystemError).toBeTrue();
+  });
+
   it('keeps the field errors of a 400', () => {
     const e = toApiError(error(400, { title: 'Validation error', errors: { product: 'must not be blank' } }));
     expect(e.fieldErrors).toEqual({ product: 'must not be blank' });

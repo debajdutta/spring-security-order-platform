@@ -21,12 +21,11 @@
 	<dependencies>
 		<!--
 			Spring Authorization Server (part of Spring Security 7): turns this app into an OAuth2 /
-			OpenID Connect provider. With at least one client registered under
-			spring.security.oauth2.authorizationserver.client.*, Spring Boot auto-configures:
+			OpenID Connect provider. Spring Boot auto-configures:
 			  - the protocol endpoints (/oauth2/authorize, /oauth2/token, /oauth2/jwks, ...)
 			  - discovery (/.well-known/openid-configuration)
-			  - an RSA key pair to sign tokens (generated at startup, in memory)
-			  - an in-memory client repository (fine for development)
+			Our own beans replace Boot's in-memory defaults: clients and authorizations in the
+			database (security/ClientsConfig), the signing key from a keystore (security/SigningKeyConfig).
 			Includes spring-boot-starter-security.
 		-->
 		<dependency>

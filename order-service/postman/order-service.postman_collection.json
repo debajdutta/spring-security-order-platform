@@ -235,7 +235,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"US\"\n}"
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Mechanical Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"US\"\n}"
                 }
               },
               "event": [
@@ -571,7 +571,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"EU\"\n}"
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Mechanical Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"EU\"\n}"
                 }
               },
               "event": [
@@ -751,7 +751,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"EU\"\n}"
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Mechanical Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"EU\"\n}"
                 }
               },
               "event": [
@@ -763,6 +763,48 @@
                       "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
                       "pm.collectionVariables.set(\"pennOrderId\", pm.response.json().id);",
                       "pm.test(\"createdBy is penn\", () => pm.expect(pm.response.json().createdBy).to.eql(\"penn\"));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "penn orders a sold-out product -> 409 (stock check)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Standing Desk\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"EU\"\n}"
+                },
+                "description": "Phase 7: before saving, order-service asks inventory-service (its own token, mutual TLS). \"Standing Desk\" is sold out in the demo stock, so the answer is 409 and no order is created. order-service log: \"Stock check: not enough (requested 1, in stock 0) -> 409\"; inventory-service log: \"GET /api/v1/stock -> 200 ... workload=order-service client=order-service\". If inventory-service is stopped, the same request answers 503 + Retry-After."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('409: not enough stock, no order created', function () {",
+                      "    pm.response.to.have.status(409);",
+                      "    pm.expect(pm.response.json().detail).to.eql('Not enough stock for this product.');",
+                      "});"
                     ]
                   }
                 }
@@ -1261,7 +1303,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"EU\"\n}"
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Mechanical Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"EU\"\n}"
                 }
               },
               "event": [
@@ -1409,7 +1451,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"EU\"\n}"
+                  "raw": "{\n  \"customerName\": \"Security Demo\",\n  \"product\": \"Mechanical Keyboard\",\n  \"quantity\": 1,\n  \"unitPrice\": 10.0,\n  \"region\": \"EU\"\n}"
                 }
               },
               "event": [
@@ -2052,7 +2094,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"27-inch Monitor\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99,\n  \"region\": \"EU\"\n}"
+              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"Laptop Stand\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99,\n  \"region\": \"EU\"\n}"
             }
           },
           "event": [
@@ -2402,7 +2444,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"27-inch Monitor\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99,\n  \"discount\": 10,\n  \"region\": \"EU\"\n}"
+              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"Laptop Stand\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99,\n  \"discount\": 10,\n  \"region\": \"EU\"\n}"
             }
           },
           "event": [
@@ -2472,7 +2514,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"27-inch Monitor\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99,\n  \"region\": \"EU\"\n}"
+              "raw": "{\n  \"customerName\": \"Jane Doe\",\n  \"product\": \"Laptop Stand\",\n  \"quantity\": 2,\n  \"unitPrice\": 249.99,\n  \"region\": \"EU\"\n}"
             }
           },
           "event": [

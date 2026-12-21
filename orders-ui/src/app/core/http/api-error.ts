@@ -36,8 +36,9 @@ export class ApiError extends Error {
  * Turns Angular's HttpErrorResponse into an ApiError with a message a person can act on.
  *
  * order-service answers errors with Problem Details (RFC 9457): { title, status, detail, errors? }. Its detail is
- * already written for people for 404 ("Order with id 7 not found") and 409 (business rules), so it's used there.
- * For the others our own wording explains what to do, since the server's text is generic ("Access denied").
+ * already written for people for 404 ("Order with id 7 not found"), 409 (business rules, e.g. "Not enough stock for
+ * this product.") and 503 (phase 7: "Stock can't be checked right now..." when inventory-service is down), so it's used
+ * there. For the others our own wording explains what to do, since the server's text is generic ("Access denied").
  *
  * Exported and free of Angular DI, so it's easy to unit-test (api-error.spec.ts).
  */
@@ -60,6 +61,12 @@ export function toApiError(err: HttpErrorResponse): ApiError {
         return `Not found (404)${detail ? `: ${detail}` : '.'}`;
       case 409:
         return `Not possible right now (409)${detail ? `: ${detail}` : '.'}`;
+      case 503:
+        // order-service is up but a service it needs isn't: its detail says which (and to try again)
+        if (detail) {
+          return `Temporarily unavailable (503): ${detail}`;
+        }
+        return `order-service had a problem (503). Please try again later.`;
       default:
         return err.status >= 500
           ? `order-service had a problem (${err.status}). Please try again later.`

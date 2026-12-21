@@ -2170,6 +2170,7 @@ private window per test user**, so Microsoft's account picker shows only that us
 | S2 | `orders-ui/infra/entra-spa`: `terraform plan` | `No changes.` (`public/entra.json` exists) |
 | S3 | Terminal 2: `cd orders-ui && npm start`; open <http://localhost:4200/login> | "Sign in with Microsoft"; badge **order-service: up** |
 | S4 | Region grants (admin, Postman as Ada): Penn `["EU"]`, Paige `["US"]`; get each `entra:<oid>` from **Who am I** (T3) first | 200; skip if already granted |
+| S5 | Phase 7: to **create** orders, also start the auth-server (`auth-server/start.sh --skip-tests`, issues order-service's own token) and inventory-service (`inventory-service/start.sh --skip-tests`, :8082) | `Stock: 15 products in database`; without them, creating answers 503 (T28) |
 
 Passwords: the platform's `infra/entra/generated/test-users.txt` (never in screenshots).
 
@@ -2222,9 +2223,16 @@ Passwords: the platform's `infra/entra/generated/test-users.txt` (never in scree
 | T23 | Start order-service again → **Reload** → close the banner (**×**) → click the badge | List back; banner gone; badge green |
 | T24 | Rename `public/entra.json`, restart `npm start`, open `/orders` | `/login` with "Sign-in is not configured"; rename it back and restart |
 
+**Phase 7: the stock check behind "Create order"** (order-service asks inventory-service with its own token)
+
+| # | Do | Expect |
+|---|---|---|
+| T27 | As Penn, create an order for **Standing Desk** (sold out), region EU | Message "Not possible right now (409): Not enough stock for this product."; no new order in the list |
+| T28 | Stop inventory-service (Ctrl + C), create an order for **Wireless Mouse** | Within about 3 s: "Temporarily unavailable (503): Stock can't be checked right now. Please try again in a moment." (banner and page); start it again → creating works |
+
 **Automated**
 
 | # | Do | Expect |
 |---|---|---|
-| T25 | `npm run test:ci` | `TOTAL: 116 SUCCESS` |
+| T25 | `npm run test:ci` | `TOTAL: 119 SUCCESS` |
 | T26 | `npm run build` | Builds (initial bundle under the 700 kB warning); "Lazy chunk files" lists order-create, order-list, login, me, not-found |
