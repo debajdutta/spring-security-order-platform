@@ -24,7 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Creating an order with the stock check in the flow (phase 7): in stock → 201, not enough → 409, inventory unusable →
+ * Creating an order with the stock check in the flow: in stock → 201, not enough → 409, inventory unusable →
  * 503 with Retry-After, and no order saved unless the check passed. The check itself is {@link FakeStockCheck} here;
  * the real HTTP call is tested in {@link InventoryStockCheckTest}.
  */

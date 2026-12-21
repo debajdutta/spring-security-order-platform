@@ -13,7 +13,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param connectTimeout         time to open the connection (inventory down: refused at once; host unreachable: this)
  * @param readTimeout            time to wait for the answer once connected
  * @param sslBundle              the {@code spring.ssl.bundle.*} with order-service's client certificate and the
- *                               platform CA, for mutual TLS (phase 7.2)
+ *                               platform CA, for mutual TLS
  */
 @ConfigurationProperties("app.inventory")
 public record InventoryProperties(

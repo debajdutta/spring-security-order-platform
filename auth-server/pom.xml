@@ -24,7 +24,7 @@
 			OpenID Connect provider. Spring Boot auto-configures:
 			  - the protocol endpoints (/oauth2/authorize, /oauth2/token, /oauth2/jwks, ...)
 			  - discovery (/.well-known/openid-configuration)
-			Since phase 6 our own beans replace Boot's in-memory defaults: clients and authorizations in the
+			Our own beans replace Boot's in-memory defaults: clients and authorizations in the
 			database (security/ClientsConfig), the signing key from a keystore (security/SigningKeyConfig).
 			Includes spring-boot-starter-security.
 		-->

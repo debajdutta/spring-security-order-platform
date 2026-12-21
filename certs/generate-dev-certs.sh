@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local development CA and one certificate per workload, for mutual TLS between order-service and
-# inventory-service (phase 7.2). Everything goes to certs/dev/ (git-ignored); private keys get file mode 600.
+# inventory-service. Everything goes to certs/dev/ (git-ignored); private keys get file mode 600.
 #
 #   ./certs/generate-dev-certs.sh            create what is missing (existing files are kept)
 #   ./certs/generate-dev-certs.sh --force    delete certs/dev/ and create everything again (new CA)

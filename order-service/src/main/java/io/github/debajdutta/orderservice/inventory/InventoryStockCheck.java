@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 /**
  * Asks inventory-service ({@code GET /api/v1/stock?product=...}) with order-service's own token
@@ -19,17 +20,20 @@ import org.springframework.web.client.RestClientException;
  * <pre>
  *   200, quantity &gt;= requested       in stock: return                                    INFO  "available"
  *   200, quantity &lt;  requested       409 "Not enough stock for this product"             INFO  "not enough"
- *   404 (unknown product)            409, same message                                   INFO  "not enough"
- *   connection refused, timeout, 5xx 503 (StockCheckUnavailableException), no order       WARN  with the cause
- *   TLS handshake failed             503                                                 WARN  "TLS handshake failed": a
- *                                                                                              certificate or trust problem
+ *   404 (unknown product)            409, same message                                   INFO  "unknown product"
+ *   connection refused, timeout      503 (StockCheckUnavailableException), no order       WARN  "unreachable" + the root
+ *                                                                                              cause type
+ *   5xx                              503                                                 WARN  "answered 5xx"
+ *   TLS handshake failed             503                                                 WARN  "TLS handshake failed" +
+ *                                                                                              the JDK's short reason
  *   token refused by the auth-server 503                                                 WARN  with the OAuth2 error code
  *   401 / 403 from inventory-service 503: order-service's token or rights are wrong        ERROR (a configuration problem)
  * </pre>
  * Fail closed: when stock can't be checked, no order is created. Failing open ("create it anyway") would let
  * orders through whenever inventory is down, exactly when nobody is watching.
  * <p>
- * Logging, identifiers only: the requested quantity, the stock level, the HTTP status or error type. Not the product
+ * Logging, identifiers only: the requested quantity, the stock level, the HTTP status or error type (for TLS also the
+ * JDK's one-line reason, which names certificates at most). Not the product
  * (order-service's rule: no order content in its logs; inventory-service logs the product it was asked about), never
  * the token or the client secret.
  */
@@ -73,16 +77,25 @@ class InventoryStockCheck implements StockCheck {
             log.warn("Stock check failed: no token for inventory-service ({}) -> 503",
                     LogSafe.value(ex.getError().getErrorCode()));
             throw new StockCheckUnavailableException(ex);
+        } catch (RestClientResponseException ex) {
+            // 5xx (4xx is handled above)
+            log.warn("Stock check failed: inventory-service answered {} -> 503", ex.getStatusCode().value());
+            throw new StockCheckUnavailableException(ex);
         } catch (RestClientException ex) {
-            if (causedBy(ex, SSLException.class)) {
-                // Mutual TLS refused: our certificate isn't accepted, or inventory's isn't trusted (wrong CA, expired,
-                // host name mismatch). Logged without certificate details; the cause is in the exception.
-                log.warn("Stock check failed: TLS handshake with inventory-service failed (certificate or trust) -> 503");
+            SSLException tls = find(ex, SSLException.class);
+            if (tls != null) {
+                // Mutual TLS refused. The JDK's short reason tells which side refused, e.g. "PKIX path building
+                // failed" (we don't trust inventory's certificate) or "Received fatal alert: bad_certificate" /
+                // "certificate_required" (inventory refused ours). It names certificates at most, never keys.
+                log.warn("Stock check failed: TLS handshake with inventory-service failed ({}: {}) -> 503",
+                        tls.getClass().getSimpleName(), LogSafe.value(tls.getMessage()));
                 throw new StockCheckUnavailableException(ex);
             }
-            // Connection refused, timeout (ResourceAccessException), 5xx, unreadable answer
-            log.warn("Stock check failed: inventory-service unreachable or failing ({}) -> 503",
-                    ex.getClass().getSimpleName());
+            // Not reachable: the root cause type says which (ConnectException = not running, HttpTimeoutException /
+            // SocketTimeoutException = too slow, UnknownHostException = wrong host). Spring's wrapper
+            // (ResourceAccessException) is the same for all of them, so it isn't what we log.
+            log.warn("Stock check failed: inventory-service unreachable ({}) -> 503",
+                    rootCause(ex).getClass().getSimpleName());
             throw new StockCheckUnavailableException(ex);
         }
         if (level == null || level.quantity() < quantity) {
@@ -93,12 +106,24 @@ class InventoryStockCheck implements StockCheck {
         log.info("Stock check: available (requested {}, in stock {})", quantity, level.quantity());
     }
 
-    private static boolean causedBy(Throwable ex, Class<? extends Throwable> type) {
+    private static Throwable rootCause(Throwable ex) {
+        Throwable root = ex;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        return root;
+    }
+
+    /** The first exception of this type in the cause chain, or null. */
+    private static <T extends Throwable> T find(Throwable ex, Class<T> type) {
         for (Throwable t = ex; t != null; t = t.getCause()) {
             if (type.isInstance(t)) {
-                return true;
+                return type.cast(t);
+            }
+            if (t.getCause() == t) {
+                break;
             }
         }
-        return false;
+        return null;
     }
 }

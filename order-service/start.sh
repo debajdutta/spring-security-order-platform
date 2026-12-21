@@ -14,7 +14,7 @@ fi
 : "${DB_USERNAME:?DB_USERNAME not set - add it to .env.local}"
 : "${DB_PASSWORD:?DB_PASSWORD not set - add it to .env.local}"
 
-# Mutual TLS to inventory-service: order-service's client certificate and the platform CA (phase 7.2).
+# Mutual TLS to inventory-service: order-service's client certificate and the platform CA.
 CERTS_DIR="${CERTS_DIR:-../certs/dev}"
 for FILE in order-service.crt order-service.key ca.crt; do
   [[ -f "${CERTS_DIR}/${FILE}" ]] || { echo "${CERTS_DIR}/${FILE} not found: run ../certs/generate-dev-certs.sh first"; exit 1; }

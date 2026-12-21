@@ -71,7 +71,7 @@ class OrderApiIntegrationTest {
 
     @Test
     void createWithoutRegionReturns400() throws Exception {
-        // The region decides who may see the order (phase 5): required, no default
+        // The region decides who may see the order: required, no default
         mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"customerName":"A","product":"B","quantity":1,"unitPrice":1.00}

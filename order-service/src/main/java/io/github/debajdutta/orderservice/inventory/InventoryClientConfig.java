@@ -40,7 +40,7 @@ import org.springframework.web.client.RestClient;
  * <p>
  * How a call gets its token:
  * <pre>
- *   RestClient call
+ *   {@link RestClient} call
  *     -&gt; {@link OAuth2ClientHttpRequestInterceptor}: asks the manager for the "inventory" client's token
  *       -&gt; {@link AuthorizedClientServiceOAuth2AuthorizedClientManager}: a cached token that is still valid, or a new
  *          one from the auth-server (POST /oauth2/token, grant_type=client_credentials, HTTP Basic with the secret)
@@ -55,7 +55,7 @@ import org.springframework.web.client.RestClient;
  *   <li><b>A rejected token is dropped:</b> if inventory-service answers 401/403 with a Bearer error, the failure
  *       handler removes the cached token, so the next call fetches a new one.</li>
  *   <li><b>Timeouts on both calls</b> (token and stock): a hanging dependency must not hang order creation.</li>
- *   <li><b>Mutual TLS to inventory-service</b> (phase 7.2): the stock call runs over HTTPS with the SSL bundle
+ *   <li><b>Mutual TLS to inventory-service</b>: the stock call runs over HTTPS with the SSL bundle
  *       {@code inventory-client} ({@link InventoryProperties#sslBundle()}): order-service presents its client
  *       certificate ({@code CN=order-service}) and trusts only the platform CA for this connection. So inventory-service
  *       knows which workload is calling before it reads the token, and the traffic is encrypted. The token request to

@@ -650,11 +650,13 @@ After renewing order-service's certificate, restart order-service (inventory-ser
 | Situation | Answer | order-service log |
 |---|---|---|
 | in stock | 201 | `INFO Stock check: available (requested 2, in stock 120)` |
-| not enough, or unknown product | **409** "Not enough stock for this product." | `INFO Stock check: not enough (requested 1, in stock 0) -> 409` |
-| inventory-service down, slow (timeout) or failing (5xx) | **503** + `Retry-After: 30`, "Stock can't be checked right now..." | `WARN Stock check failed: inventory-service unreachable or failing (ResourceAccessException) -> 503` |
+| not enough | **409** "Not enough stock for this product." | `INFO Stock check: not enough (requested 1, in stock 0) -> 409` |
+| unknown product | **409**, same message | `INFO Stock check: unknown product (requested 1) -> 409` |
+| inventory-service down or slow (timeout) | **503** + `Retry-After: 30`, "Stock can't be checked right now..." | `WARN Stock check failed: inventory-service unreachable (ConnectException) -> 503`: the root cause type says which (`ConnectException` = not running, `HttpTimeoutException` = too slow) |
+| inventory-service failing (5xx) | 503 | `WARN Stock check failed: inventory-service answered 500 -> 503` |
 | no token (auth-server down, or it refused the client) | 503 | `WARN Stock check failed: no token for inventory-service (invalid_client) -> 503` |
 | inventory-service refuses the token (401/403) | 503 | `ERROR Stock check refused by inventory-service (403): check order-service's client and scopes -> 503` |
-| mutual TLS fails (certificate refused, inventory's certificate not trusted, expired) | 503 | `WARN Stock check failed: TLS handshake with inventory-service failed (certificate or trust) -> 503` |
+| mutual TLS fails | 503 | `WARN Stock check failed: TLS handshake with inventory-service failed (SSLHandshakeException: <reason>) -> 503`. The reason says which side refused: `PKIX path building failed` = we don't trust inventory's certificate (wrong CA, expired); `Received fatal alert: bad_certificate` / `certificate_required` = inventory refused ours |
 
 **Fail closed:** when stock can't be checked, no order is created. "Create it anyway" would let orders through exactly
 when a dependency is down and nobody is looking. The check runs **outside a database transaction**, so a slow
@@ -666,8 +668,11 @@ inventory-service never holds a database connection. The log lines name the quan
   if the order fails): a write scope and compensation, a saga.
 - **Replacing an order (`PUT`) doesn't check stock**; only creating does.
 - **No retries or circuit breaker:** a retried `POST` could create an order twice without an idempotency key.
+- **order-service still has a client secret** for its token request: a shared password that can leak through
+  configuration, and that anyone can use to get order-service's tokens. Replacing it with order-service's key
+  (`private_key_jwt`) is the planned side track "no more client secrets" (root README, Roadmap).
 - **The token isn't bound to the certificate:** a stolen token still needs one of our certificates, but any of them.
-  Certificate-bound tokens (RFC 8705) are step 7.3 (optional).
+  Certificate-bound tokens (RFC 8705) are part of the same side track.
 
 Whichever issuer signs the **users** in (`auth-server`, `entra` or both), order-service's own identity is at the
 auth-server. With Entra, the equivalent would be an application permission on an inventory API registration.
@@ -870,9 +875,10 @@ Business tests run as a mock admin. No auth-server and no inventory-service are 
 `inventory/FakeStockCheck` (in `src/test`) answers the stock check, "in stock" unless a test says otherwise.
 `InventoryStockCheckTest` runs the real HTTP client against a mock inventory-service (`MockRestServiceServer`):
 order-service's own token in the request, product names encoded, and every answer mapped (200, 404 → 409, 5xx /
-timeout / 401 / 403 / no token → 503). `InventoryMtlsClientTest` runs it over **real HTTPS** against a small JDK
+timeout / 401 / 403 / no token → 503), each with its log line (quantities, status or error type; never the token, the
+secret or the product). `InventoryMtlsClientTest` runs it over **real HTTPS** against a small JDK
 HTTPS server that requires a client certificate: order-service's certificate is presented (the server sees
-`CN=order-service`), a server with a certificate from another CA isn't trusted (503), and without a client certificate
+`CN=order-service`), a server with a certificate from another CA isn't trusted (503, WARN with `PKIX path building failed`), and without a client certificate
 the connection is refused (503). Test certificates are created in memory (`support/TestPki`; no private keys committed),
 and `support/TestCertificates` points the app's SSL bundle at them, so tests don't need `certs/dev/`.
 `OrderStockCheckIntegrationTest`: 201 / 409 / 503 with no order saved, and the region rule checked before the stock.

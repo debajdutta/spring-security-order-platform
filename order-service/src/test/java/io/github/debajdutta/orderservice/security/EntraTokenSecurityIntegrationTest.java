@@ -88,7 +88,7 @@ class EntraTokenSecurityIntegrationTest {
     @BeforeEach
     void setUp() {
         orders.deleteAll();
-        // Data-level access (phase 5): every order here is EU, so the Entra callers get an EU grant (ADMIN needs none)
+        // Data-level access: every order here is EU, so the Entra callers get an EU grant (ADMIN needs none)
         grants.deleteAll();
         for (String oid : List.of(PAIGE, PENN, BATCH_SERVICE_PRINCIPAL)) {
             grants.save(RegionGrant.of("entra:" + oid, Region.EU, "test"));

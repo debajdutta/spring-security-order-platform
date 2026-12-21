@@ -1,7 +1,7 @@
 package io.github.debajdutta.orderservice.inventory;
 
 /**
- * "Is this product in stock?", asked before an order is created (phase 7). The real implementation calls
+ * "Is this product in stock?", asked before an order is created. The real implementation calls
  * inventory-service with order-service's own token ({@link InventoryStockCheck}); tests replace it with a fake.
  * <p>
  * Outcomes, as the order API answers them:

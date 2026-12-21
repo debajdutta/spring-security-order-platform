@@ -154,7 +154,7 @@ public class OrderService {
     /**
      * Only in one of the caller's regions; otherwise 403 (the region is the caller's own input: nothing is hidden).
      * <p>
-     * Then the stock check (phase 7): inventory-service is asked, with order-service's own token, whether the product
+     * Then the stock check: inventory-service is asked, with order-service's own token, whether the product
      * is in stock ({@link StockCheck}); not enough → 409, inventory unusable → 503, and no order either way.
      * The order is in this sequence: region rule first (a caller who may not create here learns nothing about stock),
      * then the stock check, then the save.
@@ -164,7 +164,7 @@ public class OrderService {
      * transaction ({@code repository.save} is transactional).
      * <p>
      * Known limit: check-then-act. Two orders for the last unit can both pass the check; reserving stock (decrement
-     * with compensation) would close that, and is not part of 7.1.
+     * with compensation) would close that, and is not built here.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @PreAuthorize("@dataScope.current().allows(#req.region())")

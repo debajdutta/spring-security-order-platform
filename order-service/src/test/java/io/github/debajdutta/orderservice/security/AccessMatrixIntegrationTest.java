@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * The access matrix: <b>who can do what, on which data</b>, in one place. Each row is one request and its expected
- * outcome, with a short reason. It proves the three layers of phase 5 together:
+ * outcome, with a short reason. It proves the three layers of access control together:
  * <ol>
  *   <li><b>endpoint</b>: scope + role, checked in the security filter chain (403);</li>
  *   <li><b>records</b> (OWASP API1, BOLA): region grants and ownership, checked with method security; an order outside

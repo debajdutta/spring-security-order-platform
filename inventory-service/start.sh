@@ -13,7 +13,7 @@ if [[ -f .env.local ]]; then
 fi
 : "${INVENTORY_DB_PASSWORD:?INVENTORY_DB_PASSWORD not set - add it to .env.local}"
 
-# HTTPS with mutual TLS: this service's certificate and the platform CA (phase 7.2).
+# HTTPS with mutual TLS: this service's certificate and the platform CA.
 CERTS_DIR="${CERTS_DIR:-../certs/dev}"
 for FILE in inventory-service.crt inventory-service.key ca.crt; do
   [[ -f "${CERTS_DIR}/${FILE}" ]] || { echo "${CERTS_DIR}/${FILE} not found: run ../certs/generate-dev-certs.sh first"; exit 1; }

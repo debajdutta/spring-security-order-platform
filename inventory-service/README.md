@@ -160,7 +160,7 @@ Then import [`postman/`](postman/) (collection + environment "inventory-service 
 | A token for order-service's API → 401 | the audience check: a valid token from the same issuer, issued for another API |
 
 The access log shows `workload=postman client=order-service`: the certificate is Postman's, the token
-order-service's (the token isn't bound to the certificate yet: step 7.3).
+order-service's (the token isn't bound to the certificate: see "Not here (yet)").
 
 **The handshake with curl** (from the repository root):
 ```bash
@@ -250,8 +250,9 @@ inside a feature that grows large).
 
 ## Not here (yet)
 
-- **Certificate-bound tokens** (RFC 8705): a token that only works together with the certificate it was issued for:
-  step 7.3 (optional). Today a stolen token still needs one of our certificates, but any of them.
+- **Certificate-bound tokens** (RFC 8705): a token that only works together with the certificate it was issued for.
+  Today a stolen token still needs one of our certificates, but any of them. Planned with `private_key_jwt` in the
+  side track "no more client secrets" (root README, Roadmap).
 - **Automatic certificate issuing and rotation**: here a script and `reload-on-update`; in production the
   organisation's PKI or a service mesh (short-lived certificates, rotated without anyone touching files).
 - **Reserving stock**: order-service only checks; two orders for the last unit can both pass (check-then-act). A

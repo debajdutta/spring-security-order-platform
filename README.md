@@ -28,12 +28,14 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 > Step 6.2: clients and authorizations in `auth_db` too, and a signing key loaded from a keystore, so tokens survive an
 > auth-server restart; see the auth-server README, *Where clients, authorizations and the signing key are stored*.
 
-> **Phase 7 in progress (this branch):** service-to-service security. Step 7.1: a second service,
+> **Phase 7 complete (`v0.7.0-phase7`):** service-to-service security. Step 7.1: a second service,
 > [`inventory-service`](inventory-service/), and order-service calls it **as itself** before creating an order: its own
 > access token (OAuth2 Client Credentials, scope `inventory.read`, audience `inventory-service`), cached and renewed by
 > Spring Security, never the user's token. Out of stock → 409; inventory down → 503 and no order (fail closed).
 > Step 7.2: the connection between the two uses **mutual TLS**: inventory-service accepts only workloads with a client
 > certificate from the platform CA (a local CA from `certs/generate-dev-certs.sh`) and checks which workload it is.
+> Not yet: order-service still authenticates to the auth-server with a client secret, and its tokens aren't bound to
+> its certificate; see the side track "No more client secrets" in the Roadmap.
 
 ## Services
 
@@ -194,6 +196,7 @@ and the auth-server in `auth-server/`.
 | `v0.6.0-phase6` | Phase 6 complete: users, clients, authorizations and the signing key survive an auth-server restart. **The version to check out to try phase 6** | Everything above, in one version | [all of phase 6](https://github.com/debajdutta/spring-security-order-platform/compare/v0.5.0-phase5...v0.6.0-phase6) |
 | `phase7-step1` | Service-to-service with Client Credentials: new `inventory-service` (:8082, resource server: `aud` must be `inventory-service`, `GET /stock` needs `inventory.read`, `PUT /stock` needs `inventory.write` + ADMIN); auth-server client `order-service` (`inventory.read` only); order-service checks stock before creating an order with its own cached token (`OAuth2ClientHttpRequestInterceptor`, `AuthorizedClientServiceOAuth2AuthorizedClientManager`, timeouts): 409 out of stock, 503 + Retry-After when inventory or the auth-server is down, no order without a check | Create an order (201), order a sold-out product (409), stop inventory-service (503); Postman: order-service's token → 200 / `PUT` 403, an orders token → 401 | [step 7.1](https://github.com/debajdutta/spring-security-order-platform/compare/v0.6.0-phase6...phase7-step1) |
 | `phase7-step2` | Mutual TLS between order-service and inventory-service: a local development CA and one certificate per workload (`certs/generate-dev-certs.sh`, keys git-ignored); inventory-service on HTTPS with `server.ssl.client-auth=need` (PEM SSL bundle, reloaded on update) and a workload allow-list from the certificate's CN (403 otherwise, `workload=` in the access log); order-service presents its certificate and trusts only the platform CA (503 + WARN when TLS fails); tests over real HTTPS with really signed tokens, certificates created in memory | Order as Penn (201), inventory log `workload=order-service client=order-service`; curl without a certificate → handshake refused; Postman with the `postman` certificate → 200 | [step 7.2](https://github.com/debajdutta/spring-security-order-platform/compare/phase7-step1...phase7-step2) |
+| `v0.7.0-phase7` | Phase 7 complete: order-service calls inventory-service as itself (Client Credentials, audience, least privilege, cached token, fail closed with 409/503) over mutual TLS (dev CA, workload allow-list); comments without step references, log review (stock-check log lines tested, root cause and TLS reason logged). **The version to check out to try phase 7** | Everything above, in one version | [all of phase 7](https://github.com/debajdutta/spring-security-order-platform/compare/v0.6.0-phase6...v0.7.0-phase7) |
 | `side-angular-spa` | Side track (merged): `orders-ui`, an Angular 21 browser client. Sign in with Entra (MSAL, PKCE, redirect bridge), guard + token only to `/api/v1/*`, same rules seen by users (Penn / Paige / Noah), security review, 116 tests. order-service unchanged | [orders-ui/README.md](orders-ui/README.md) quick start | [side track](https://github.com/debajdutta/spring-security-order-platform/compare/v0.5.0-phase5...side-angular-spa) |
 
 Notes for older tags:
@@ -234,10 +237,23 @@ Notes for older tags:
   - [x] Step 6.1: users in the auth-server's own database (`auth_db`, Spring Security's standard tables)
   - [x] Step 6.2: clients and authorizations in the database; a signing key loaded from a keystore
   - [x] Wrap-up: merged to `main` as `v0.6.0-phase6`
-- [ ] **Phase 7: service-to-service (east-west)** *(in progress)*
+- [x] **Phase 7: service-to-service (east-west)**
   - [x] Step 7.1: a second service (`inventory-service`); order-service calls it with its own token (Client Credentials, least privilege, safe failure)
   - [x] Step 7.2: mTLS between the services (a local CA, one certificate per service)
-  - [ ] Step 7.3 (optional): certificate-bound access tokens (RFC 8705)
+  - [x] Wrap-up: merged to `main` as `v0.7.0-phase7`
+- [ ] *Side track (planned, after phase 8): no more client secrets:* order-service still gets its token with a
+  **client secret**, a shared password: it sits in configuration on the client side, can leak through config files,
+  environment dumps, logs or a repository, and anyone who has it can ask for order-service's tokens from anywhere.
+  Tokens are still **bearer tokens**: whoever holds one can use it, from any of our workloads. Both are common findings
+  in bank security reviews, and both are closed with the certificate order-service already has (step 7.2):
+  - *Client authentication with a private key* (`private_key_jwt`, RFC 7523): order-service signs a short-lived JWT
+    with its private key instead of sending a secret; the auth-server keeps only the public certificate, so there is
+    nothing on the server worth stealing and nothing to leak on the client but a key that never leaves it. The same
+    mechanism as certificate credentials in Microsoft Entra.
+  - *Client authentication with the TLS certificate* (`tls_client_auth`, RFC 8705) and **certificate-bound tokens**
+    (`cnf.x5t#S256`): the token only works over a connection made with the certificate it was issued for, so a stolen
+    token is useless without the private key (sender-constrained tokens, required by the FAPI 2.0 security profile).
+    Compared with DPoP (RFC 9449), the other way to bind tokens.
 - [ ] **Phase 8: the front door (north-south)**: Spring Cloud Gateway (WebFlux) as a backend-for-frontend
   - [ ] Gateway routes and access log; sign-in at the gateway (tokens stay on the server, the browser gets a cookie); CSRF, cookies, logout; optional Redis sessions and rate limiting
   - [ ] orders-ui switched to the gateway (MSAL removed: no token in the browser)

@@ -8,7 +8,7 @@ import jakarta.validation.constraints.Size;
 
 /**
  * Body of {@code PUT /api/v1/stock}: set a product's stock to a new quantity (needs scope {@code inventory.write} and
- * role ADMIN; no client has that in phase 7, so in the demo stock is changed with SQL).
+ * role ADMIN; no client has that yet, so in the demo, stock is changed with SQL).
  */
 public record StockUpdate(
 		@NotBlank @Size(max = 100) String product,

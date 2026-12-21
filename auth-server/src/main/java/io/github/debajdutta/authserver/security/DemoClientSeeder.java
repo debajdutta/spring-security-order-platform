@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
  *   postman      public client (no secret), Authorization Code + PKCE, for a person signing in from Postman
  *   order-batch    confidential client (secret, HTTP Basic), Client Credentials, for a backend job: orders.read only
  *   order-service  confidential client (secret, HTTP Basic), Client Credentials: order-service calling
- *                  inventory-service as itself (phase 7), inventory.read only
+ *                  inventory-service as itself, inventory.read only
  * </pre>
  * Same settings as before, when they were properties in {@code application.properties}. Existing clients are never
  * changed, so the {@code oauth2_registered_client} table is the source of truth (like {@link DemoUserSeeder} for
@@ -130,7 +130,7 @@ public class DemoClientSeeder implements ApplicationRunner {
 	}
 
 	/**
-	 * order-service acting as itself, not for a user (phase 7): it asks inventory-service whether a product is in
+	 * order-service acting as itself, not for a user: it asks inventory-service whether a product is in
 	 * stock before creating an order. Confidential client with a secret (HTTP Basic), Client Credentials flow.
 	 * Least privilege: only {@code inventory.read}, so it can look stock up but not change it (PUT /stock needs
 	 * {@code inventory.write}, which no client has). Its tokens get {@code aud = ["inventory-service"]} from the scope

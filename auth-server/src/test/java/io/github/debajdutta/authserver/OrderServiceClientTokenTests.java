@@ -18,7 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Phase 7: the {@code order-service} client, used by order-service to call inventory-service as itself (Client
+ * The {@code order-service} client, used by order-service to call inventory-service as itself (Client
  * Credentials). Its tokens are for inventory-service only ({@code aud}) and only for reading stock (least privilege).
  */
 @SpringBootTest

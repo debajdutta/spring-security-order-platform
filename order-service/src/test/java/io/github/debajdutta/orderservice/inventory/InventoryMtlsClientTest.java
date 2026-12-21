@@ -18,6 +18,9 @@ import com.sun.net.httpserver.HttpsServer;
 import io.github.debajdutta.orderservice.support.TestPki;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.ssl.SslBundle;
 import org.springframework.boot.ssl.SslStoreBundle;
 import org.springframework.security.oauth2.client.InMemoryOAuth2AuthorizedClientService;
@@ -38,8 +41,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * inventory-service and <b>requires</b> a client certificate from the test CA. Checks our wiring
  * ({@link InventoryClientConfig#requestFactory}): the client presents order-service's certificate, trusts only the
  * platform CA, and a TLS failure ends as 503 (fail closed). Certificates from {@link TestPki}; the token manager is a
- * stub (no auth-server).
+ * stub (no auth-server). The TLS failure's log line says which side refused.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class InventoryMtlsClientTest {
 
     private static final TestPki PKI = TestPki.get();
@@ -71,13 +75,16 @@ class InventoryMtlsClientTest {
     }
 
     @Test
-    void serverWithACertificateFromAnotherCaIsNotTrusted() throws Exception {
+    void serverWithACertificateFromAnotherCaIsNotTrusted(CapturedOutput output) throws Exception {
         // Someone else answering on inventory's address: order-service trusts only the platform CA
         start(PKI.foreignServer());
 
         assertThatThrownBy(() -> client(PKI.orderService()).requireInStock("Wireless Mouse", 2))
                 .isInstanceOf(StockCheckUnavailableException.class);
         assertThat(callerSeenByServer.get()).isNull();
+        // "PKIX path building failed": we don't trust the server's certificate (not "the server refused ours")
+        assertThat(output).contains("Stock check failed: TLS handshake with inventory-service failed (SSLHandshakeException:")
+                .contains("PKIX");
     }
 
     @Test

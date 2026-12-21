@@ -5,8 +5,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
  * inventory-service: how many of each product are in stock. Called by order-service before it creates an order,
- * with order-service's own access token (Client Credentials), never with a user's token. Phase 7 of
- * spring-security-order-platform: service-to-service security.
+ * with order-service's own access token (Client Credentials), never with a user's token, over mutual TLS.
  */
 @SpringBootApplication
 public class InventoryServiceApplication {
