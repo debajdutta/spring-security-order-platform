@@ -19,12 +19,12 @@ import com.sun.net.httpserver.HttpServer;
  * A stand-in for order-service: a JDK HTTP server on a free local port that answers {@code 200 {"ok":true}} (after
  * an optional delay) and records the last request it received, so tests can check what the gateway forwarded.
  */
-final class StubOrderService {
+public final class StubOrderService {
 
 	/** What the stub received. Header names are as the JDK server normalises them (first letter upper case). */
-	record Received(String method, String path, String query, Map<String, List<String>> headers) {
+	public record Received(String method, String path, String query, Map<String, List<String>> headers) {
 
-		String header(String name) {
+		public String header(String name) {
 			List<String> values = headers.get(name);
 			return values == null || values.isEmpty() ? null : values.get(0);
 		}
@@ -56,7 +56,7 @@ final class StubOrderService {
 		server.start();
 	}
 
-	static StubOrderService start() {
+	public static StubOrderService start() {
 		return new StubOrderService(Duration.ZERO);
 	}
 
@@ -64,15 +64,15 @@ final class StubOrderService {
 		return new StubOrderService(delay);
 	}
 
-	String url() {
+	public String url() {
 		return "http://127.0.0.1:" + server.getAddress().getPort();
 	}
 
-	Received last() {
+	public Received last() {
 		return last.get();
 	}
 
-	int calls() {
+	public int calls() {
 		return calls.get();
 	}
 

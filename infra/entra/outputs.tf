@@ -32,6 +32,16 @@ output "postman_client_id" {
   value = azuread_application.postman.client_id
 }
 
+output "gateway_client_id" {
+  description = "gateway: the client ID of its Entra registration (sign-in at the gateway, profile entra)"
+  value       = azuread_application.gateway.client_id
+}
+
+output "gateway_certificate_uploaded" {
+  description = "false: certs/dev/gateway.crt was missing; run certs/generate-dev-certs.sh and apply again"
+  value       = local.gateway_has_certificate
+}
+
 output "batch_client_id" {
   value = azuread_application.batch.client_id
 }
@@ -48,7 +58,7 @@ output "test_users" {
 
 # ---- Local files (git-ignored) ----
 
-# For order-service (entra profile, later steps): source it or copy the lines into order-service/.env.local
+# For order-service and the gateway (entra profile): their start.sh loads it
 resource "local_file" "service_env" {
   filename             = "${path.module}/generated/entra.env"
   file_permission      = "0600"
@@ -58,6 +68,8 @@ resource "local_file" "service_env" {
     ENTRA_TENANT_ID=${var.tenant_id}
     ENTRA_ISSUER_URI=${local.issuer}
     ENTRA_API_CLIENT_ID=${azuread_application.api.client_id}
+    ENTRA_API_SCOPE_PREFIX=${local.api_scope_prefix}
+    ENTRA_GATEWAY_CLIENT_ID=${azuread_application.gateway.client_id}
   EOT
 }
 

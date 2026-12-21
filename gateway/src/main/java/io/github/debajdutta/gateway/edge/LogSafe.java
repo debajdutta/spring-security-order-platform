@@ -13,7 +13,7 @@ package io.github.debajdutta.gateway.edge;
  * path and identifiers it creates itself (route id, request id), never query strings, headers, cookies or tokens.
  * The same helper as in the other services.
  */
-final class LogSafe {
+public final class LogSafe {
 
 	static final int MAX_LENGTH = 200;
 
@@ -21,7 +21,7 @@ final class LogSafe {
 	}
 
 	/** The value as one safe, bounded line; {@code "-"} for null. */
-	static String value(Object value) {
+	public static String value(Object value) {
 		if (value == null) {
 			return "-";
 		}

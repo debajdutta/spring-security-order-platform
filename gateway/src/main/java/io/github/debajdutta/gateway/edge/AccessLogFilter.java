@@ -18,11 +18,14 @@ import reactor.core.publisher.Mono;
 /**
  * One line per request, for every answer the gateway gives (routed, 404, 503, 504):
  * <pre>
- *   INFO  GET /api/v1/orders -&gt; 200 (15 ms) route=orders request=3f2a...
- *   INFO  GET /internal/x -&gt; 404 (2 ms) route=- request=9c1b...
+ *   INFO  GET /api/v1/orders -&gt; 200 (15 ms) route=orders user=entra:a48466a0-... request=3f2a...
+ *   INFO  GET /api/v1/orders -&gt; 200 (12 ms) route=orders user=- request=7d4e...
+ *   INFO  GET /internal/x -&gt; 404 (2 ms) route=- user=- request=9c1b...
  * </pre>
  * What is logged: the method, the <b>path</b> (never the query string: it is input and can carry personal data),
- * the status, the duration, the route id and the request id ({@link RequestIdFilter}). Never headers, cookies or
+ * the status, the duration, the route id, the signed-in user ({@link CallerFilter}: {@code -} without a gateway
+ * session, also for API clients sending their own bearer token, which only order-service validates) and the request id
+ * ({@link RequestIdFilter}). Never headers, cookies or
  * tokens. The path goes through {@link LogSafe} (it comes from the client).
  * <p>
  * The line is written when the response is committed ({@code beforeCommit}), so the status is final, also for
@@ -52,9 +55,10 @@ class AccessLogFilter implements WebFilter {
 		}
 		HttpStatusCode status = exchange.getResponse().getStatusCode();
 		Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
-		log.info("{} {} -> {} ({} ms) route={} request={}", exchange.getRequest().getMethod(),
+		log.info("{} {} -> {} ({} ms) route={} user={} request={}", exchange.getRequest().getMethod(),
 				LogSafe.value(exchange.getRequest().getPath().value()), status == null ? "-" : status.value(),
 				(System.nanoTime() - start) / 1_000_000, route == null ? "-" : route.getId(),
+				LogSafe.value(exchange.getAttributeOrDefault(CallerFilter.ATTRIBUTE, "-")),
 				exchange.getAttributeOrDefault(RequestIdFilter.ATTRIBUTE, "-"));
 	}
 }

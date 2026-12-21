@@ -12,6 +12,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.web.firewall.RequestRejectedException;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
@@ -22,10 +23,16 @@ import java.util.Map;
 /**
  * One INFO line per API request: who called (the user and the client app), with which rights, and the result.
  * <pre>
- * GET /api/v1/orders -> 200 (12 ms) issuer=auth-server user=paige client=postman roles=[READER] scopes=[openid, orders.read]
- * GET /api/v1/orders -> 200 (15 ms) issuer=entra user=entra:a48466a0-... client=35da0bab-... roles=[READER] scopes=[orders.read, orders.write]
- * GET /api/v1/orders -> 401 (2 ms) user=- reason="An error occurred while attempting to decode the Jwt: ..." token(unverified): iss=https://login.microsoftonline.com/.../v2.0 kid=xH9DJH3...
+ * GET /api/v1/orders -> 200 (12 ms) issuer=auth-server user=paige client=postman roles=[READER] scopes=[openid, orders.read] request=-
+ * GET /api/v1/orders -> 200 (15 ms) issuer=entra user=entra:a48466a0-... client=35da0bab-... roles=[READER] scopes=[orders.read, orders.write] request=4f1c2a9e-...
+ * GET /api/v1/orders -> 401 (2 ms) user=- reason="An error occurred while attempting to decode the Jwt: ..." token(unverified): iss=https://login.microsoftonline.com/.../v2.0 kid=xH9DJH3... request=-
  * </pre>
+ * {@code request} is the {@value #REQUEST_ID_HEADER} the gateway sets on every call it forwards ({@code -} for a call
+ * that didn't come through the gateway): the same ID is in the gateway's own log line and in its error answers, so
+ * one search finds both sides of a call. A caller reaching order-service directly could send any value, so it goes
+ * through {@link LogSafe} like every other caller value. Spring Security's request firewall checks a header value only
+ * when it is read; this filter reads the ID after the answer was sent, so a value the firewall refuses (control
+ * characters) is logged as {@code (rejected)} instead of failing the already-answered request.
  * {@code issuer} is the trusted issuer's configured name ({@link TrustedIssuersProperties}): with several issuers it
  * shows at a glance which one each call came from. {@code user} is the principal: the token's {@code sub} (our
  * auth-server) or {@code entra:} + {@code oid} (Microsoft Entra ID). {@code roles} and {@code scopes} are the <b>effective</b> ones, after the
@@ -57,6 +64,7 @@ import java.util.Map;
 public class AccessLogFilter extends OncePerRequestFilter {
 
     static final String LOGGER = "io.github.debajdutta.orderservice.access";
+    static final String REQUEST_ID_HEADER = "X-Request-Id";
     /** Request attribute holding why authentication failed (set by the 401 entry point). */
     static final String AUTH_ERROR_ATTRIBUTE = AccessLogFilter.class.getName() + ".authError";
 
@@ -87,8 +95,16 @@ public class AccessLogFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
         } finally {
             long ms = (System.nanoTime() - start) / 1_000_000;
-            log.info("{} {} -> {} ({} ms) {}", request.getMethod(), request.getRequestURI(), response.getStatus(), ms,
-                    caller(request));
+            log.info("{} {} -> {} ({} ms) {} request={}", request.getMethod(), request.getRequestURI(),
+                    response.getStatus(), ms, caller(request), requestId(request));
+        }
+    }
+
+    private static String requestId(HttpServletRequest request) {
+        try {
+            return LogSafe.value(request.getHeader(REQUEST_ID_HEADER));
+        } catch (RequestRejectedException ex) {
+            return "(rejected)";
         }
     }
 

@@ -698,6 +698,9 @@ GET  /api/v1/orders -> 401 (2 ms) user=- reason="An error occurred while attempt
   'entra': iss=..., audience=..., principal claim=..., id prefix=..., role mapping=..., scope mapping=..., app tokens: ...`.
   The first thing to check when every call gets 401 or 403.
 - **`issuer=`** in each access line names the trusted issuer the token came from (`auth-server`, `entra`).
+- **`request=`** at the end of each access line is the `X-Request-Id` the gateway sets on every call it forwards (`-` for a
+  call that didn't come through the gateway): the same ID is in the gateway's log line and its error answers, so one
+  search finds both sides of a call. A direct caller could send any value, so it is sanitized like every other one.
 - **Requests rejected by the request firewall** (Spring Security's `StrictHttpFirewall`: `//` or `/../` in the path,
   encoded slashes, semicolons, ...) never reach the security filter chain, so the access line above can't see them.
   A `RequestRejectedHandler` logs them on the same logger and answers 400 as Problem Details:

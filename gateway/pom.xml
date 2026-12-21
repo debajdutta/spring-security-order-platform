@@ -21,6 +21,8 @@
 			2026.0.1 brings Spring Cloud Gateway 5.1.1.
 		-->
 		<spring-cloud.version>2026.0.1</spring-cloud.version>
+		<!-- Tests only: in-memory test certificates (same version as order-service and inventory-service) -->
+		<bouncycastle.version>1.87</bouncycastle.version>
 	</properties>
 
 	<dependencyManagement>
@@ -44,6 +46,14 @@
 			<groupId>org.springframework.cloud</groupId>
 			<artifactId>spring-cloud-starter-gateway-server-webflux</artifactId>
 		</dependency>
+		<!--
+			Sign-in at the gateway (profile entra): OpenID Connect client, tokens in the server session, token relay.
+			Without the profile, Spring Security only passes requests on (bff/NoSignInSecurityConfig).
+		-->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security-oauth2-client</artifactId>
+		</dependency>
 		<!-- /actuator/health only (application.properties): the gateway's management endpoint stays closed -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -54,6 +64,13 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webflux-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<!-- Test certificates and keys, created in memory (the sign-in tests play Entra and need a gateway certificate) -->
+		<dependency>
+			<groupId>org.bouncycastle</groupId>
+			<artifactId>bcpkix-jdk18on</artifactId>
+			<version>${bouncycastle.version}</version>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>

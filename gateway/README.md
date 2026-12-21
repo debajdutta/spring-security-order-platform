@@ -4,16 +4,24 @@ The platform's **single entry point** (north-south): browsers and API clients ca
 routes `/api/**` to order-service. Built on **Spring Cloud Gateway** (Server WebFlux, Spring Cloud 2026.0.1 /
 Gateway 5.1.1, Spring Boot 4.2).
 
-In this step (8.1) the gateway is only the front door: routing, timeouts, safe error answers, a request id and an
-access log. **It doesn't sign anyone in and doesn't decide who may do what**: the `Authorization` header goes on
-unchanged, and order-service still checks every token (defence in depth). Sign-in at the gateway (BFF) comes next.
+Two modes:
+- **Routing only** (default): the front door. Routing, timeouts, safe error answers, a request id and an access log;
+  the caller's `Authorization` header goes on unchanged. Works without any Entra tenant.
+- **Sign-in at the gateway** (profile `entra`): the gateway is also a **Backend for Frontend (BFF)**. The browser
+  signs in here with Microsoft Entra ID; the tokens stay in the gateway's server session and the browser only holds
+  a session cookie. For API calls the gateway adds the session's access token. See [Sign-in (BFF)](#sign-in-bff).
 
-What gets created: this Maven project, nothing in a database, no change to the other services.
+In both modes **the gateway doesn't decide who may do what**: order-service still checks every token (defence in
+depth).
+
+What gets created: this Maven project, nothing in a database; with sign-in, one more Entra app registration
+(`infra/entra`) and one more certificate (`certs/generate-dev-certs.sh`).
 
 ```
-browser / Postman ──▶ gateway :8081 ──/api/**──▶ order-service :8080 ──(mTLS, own token)──▶ inventory-service :8082
-                         │
-                         └─ anything else: 404 (no route to inventory-service or the auth-server)
+browser ──cookie──▶ gateway :8081 ──/api/** + session's token──▶ order-service :8080 ──(mTLS)──▶ inventory-service :8082
+Postman ──bearer──▶    │  └── own token, unchanged ──────────────▲
+                       ├─ sign-in: /oauth2/authorization/entra ⇄ Microsoft Entra ID (code flow, PKCE, certificate)
+                       └─ anything else: 404 (no route to inventory-service or the auth-server)
 ```
 
 ## Run
@@ -30,6 +38,8 @@ Netty started on port 8081 (http)
 Started GatewayApplication in ... seconds
 ```
 `ORDER_SERVICE_URL` overrides where order-service is (default `http://localhost:8080`).
+
+With sign-in: see [Sign-in (BFF)](#sign-in-bff) → Run with sign-in.
 
 ## Try it
 
@@ -49,26 +59,80 @@ requests, base URL `http://localhost:8081`. Every answer is the same as on :8080
 
 | | Behaviour | Why |
 |---|---|---|
-| Route | `/api/**` → order-service, path, query, method, body and `Authorization` unchanged | the gateway is a door, not a decision point (yet) |
+| Route | `/api/**` → order-service, path, query, method and body unchanged | the gateway is a door, not a decision point |
+| `Authorization` sent by the client | passed on **unchanged**, in both modes (also when a session exists) | API clients bring their own token; order-service validates it (design choice D2) |
+| Session cookie, no `Authorization` (sign-in mode) | the session's access token is added (`SessionTokenRelay`), renewed with the refresh token shortly before it expires | the browser never holds a token |
+| POST/PUT/PATCH/DELETE with only the session cookie (sign-in mode) | **403** without a CSRF token | a cookie is sent by the browser by itself, so such a request could be forged from another site (D3) |
 | Other paths | 404 Problem Details | only what is routed is reachable; inventory-service is east-west only |
 | `X-Request-Id` | always generated (a UUID), **replacing** any value sent by the client; forwarded to order-service and returned to the caller | one id to follow a request through the logs; a client-chosen id could collide or carry a payload |
 | `X-Forwarded-*` / `Forwarded` from the client | **removed**, not passed on | the gateway is the edge: a client could otherwise claim any IP or host. `trusted-proxies` isn't set on purpose; behind a load balancer, set it to a regex matching only the load balancer |
 | Timeouts | connect 2 s, response 10 s | a hanging order-service must not hang the gateway |
-| Errors the gateway answers itself | RFC 9457 Problem Details with fixed texts and the `requestId`: not reachable → **503** + `Retry-After: 30`; too slow → **504**; no route → **404**; anything else → **500** | the default error answers can name internal hosts and ports or timeout values |
+| Errors the gateway answers itself | RFC 9457 Problem Details with fixed texts and the `requestId`: not reachable → **503** + `Retry-After: 30`; too slow → **504**; no route → **404**; sign-in failed or renewing the token failed → **401**; anything else → **500** | the default error answers can name internal hosts and ports or timeout values |
 | Answers from order-service (401, 403, 409, 503...) | passed through unchanged | order-service owns them |
 | Management | only `/actuator/health`; `/actuator/gateway` off (`management.endpoint.gateway.access=none`) | that endpoint can list and change routes (CVE-2022-22947) |
 
+## Sign-in (BFF)
+
+**How it works** (OpenID Connect Authorization Code flow; the gateway is a confidential client of Entra):
+1. The browser opens `http://localhost:8081/oauth2/authorization/entra`. The gateway starts a session and redirects to
+   Entra with `state` (against forged callbacks), `nonce` (against replayed ID tokens) and a PKCE challenge
+   (`S256`, against stolen codes; RFC 7636, RFC 9700).
+2. The user signs in at Entra. Entra redirects back to `/login/oauth2/code/entra?code=...&state=...`.
+3. The gateway checks `state`, then exchanges the code at Entra's token endpoint, sending the PKCE verifier and a
+   **client assertion**: a JWT signed with the gateway's certificate key (`private_key_jwt`, RFC 7523), valid 60 s.
+   No client secret exists for the gateway; Entra only stores its certificate.
+4. It checks the ID token (signature, issuer, audience, `nonce`), gives the session a **new ID** (against session
+   fixation) and redirects to `/api/v1/me`. Access and refresh token stay in the server session.
+5. API calls with the session cookie get the access token added; shortly before it expires the gateway renews it
+   with the refresh token (again with a client assertion). If renewing fails: 401 "Sign-in expired".
+
+**Run with sign-in.** Prerequisites: the Entra setup from [`../infra/entra`](../infra/entra/README.md), and
+order-service started with the profile `entra` (it must accept Entra tokens).
+```bash
+../certs/generate-dev-certs.sh                 # adds certs/dev/gateway.crt + .key (RSA); existing files are kept
+cd ../infra/entra && terraform plan -out entra.tfplan && terraform apply entra.tfplan && cd -   # uploads gateway.crt
+SPRING_PROFILES_ACTIVE=entra ./start.sh --skip-tests
+```
+`start.sh` loads `ENTRA_ISSUER_URI`, `ENTRA_GATEWAY_CLIENT_ID` and `ENTRA_API_SCOPE_PREFIX` from
+`../infra/entra/generated/entra.env` (git-ignored). Expected log:
+```
+Profile entra: sign-in at http://localhost:8081/oauth2/authorization/entra (https://login.microsoftonline.com/.../v2.0)
+Signing in to Entra with certificate CN=gateway (x5t#S256=...), valid until ...
+Started GatewayApplication in ... seconds
+```
+
+**Try it** (a private browser window, so no earlier Entra session interferes):
+
+| Do | Expect |
+|---|---|
+| Open `http://localhost:8081/oauth2/authorization/entra`, sign in as Penn (`infra/entra/generated/test-users.txt`) | Entra's sign-in page, then the JSON of `/api/v1/me` for Penn; gateway log `Signed in: user=entra:<oid> client=entra` |
+| Developer tools → Application → Cookies | only `SESSION` (HttpOnly); no token anywhere in the browser |
+| Open `http://localhost:8081/api/v1/orders` | Penn's orders; order-service's access line shows `issuer=entra user=entra:<penn's oid>` and the same `request=` id as the gateway's line |
+| Postman, environment "order-service via gateway (local)", any request | unchanged: the request's own token is used |
+| `curl -i -X POST http://localhost:8081/api/v1/orders -b 'SESSION=<value from the browser>'` | `403`: a session request without a CSRF token |
+| Restart the gateway, reload `/api/v1/orders` | `401` from order-service: sessions live in the gateway's memory (shared sessions are optional) |
+
 ## Logging
 
-One access-log line per request (`edge/AccessLogFilter`), plus a WARN when order-service fails:
+One access-log line per request (`edge/AccessLogFilter`), plus a WARN when order-service fails, and the sign-in events:
 ```
-INFO  ... GET /api/v1/orders -> 200 (15 ms) route=orders request=3f2a9c1e-...
-INFO  ... GET /internal/x -> 404 (2 ms) route=- request=9c1b...
+INFO  ... GET /api/v1/orders -> 200 (15 ms) route=orders user=- request=3f2a9c1e-...
+INFO  ... GET /api/v1/me -> 200 (21 ms) route=orders user=entra:a48466a0-... request=5b7d...
+INFO  ... GET /internal/x -> 404 (2 ms) route=- user=- request=9c1b...
 WARN  ... order-service not reachable (AnnotatedConnectException): path=/api/v1/orders request=7d0e... -> 503
 WARN  ... order-service didn't answer in time: path=/api/v1/orders request=... -> 504
+INFO  ... Signing in to Entra with certificate CN=gateway (x5t#S256=...), valid until ...     (startup, sign-in mode)
+INFO  ... Signed in: user=entra:a48466a0-... client=entra
+WARN  ... Sign-in failed: invalid_nonce
+INFO  ... Access token refreshed: client=entra
+WARN  ... Token refresh failed: invalid_grant path=/api/v1/orders request=... -> 401
 ```
 - **Identifiers, not data:** method, path (never the query string: it is input, e.g. `?customer=...`), status,
-  duration, route id, request id. Never headers, cookies or tokens. The path goes through `LogSafe` (log injection).
+  duration, route id, the signed-in user's ID (`user=`, `-` without a gateway session: a bearer token sent by a client
+  is validated by order-service, not here), request id; OAuth error codes, never their descriptions. Never headers,
+  cookies, codes or tokens, and no names or e-mail addresses from the ID token. Caller values go through `LogSafe`
+  (log injection).
+- order-service logs the same `request=` id: one search finds both sides of a call.
 - Debugging the routing: `logging.level.org.springframework.cloud.gateway=DEBUG` (local only: it logs full URLs).
 
 ## Tests
@@ -80,6 +144,16 @@ WARN  ... order-service didn't answer in time: path=/api/v1/orders request=... -
   log has path, status, route and request id, never the query string or the token.
 - `UpstreamDownTests`: order-service down → 503 + `Retry-After`, body without host, port or exception text; WARN line.
 - `UpstreamTimeoutTests`: order-service too slow → 504 Problem Details; WARN line.
+- `SignInFlowTests` (profile `entra`; a JDK HTTP server plays Entra, `StubEntra`, with a test certificate made in
+  memory): the authorization request carries `state`, `nonce` and PKCE (`S256`); the code exchange sends a client
+  assertion verified against the gateway's certificate (RS256, `x5t` and `x5t#S256`, `iss`=`sub`=client ID,
+  `aud`=token endpoint, `jti`, at most 60 s) and the PKCE verifier, never a secret; new session ID after sign-in,
+  redirect to `/api/v1/me`, UserInfo never called; wrong `state` or `nonce` → 401 and no session; cookie only →
+  the session's token reaches order-service; expiring token → refresh with a client assertion; refused refresh → 401
+  "Sign-in expired"; own bearer token (with or without a session) → passed on unchanged, no CSRF check; POST with only
+  the cookie → 403, nothing forwarded; no code, token, session ID, name or e-mail in the log.
+- Without the profile (`GatewayRoutingTests`): POST with a bearer token goes through (no CSRF, no login form, no
+  generated password); `/oauth2/authorization/entra` and `/login` → 404.
 
 ## Design choices
 
@@ -97,13 +171,65 @@ requests that match a route; a `WebFilter` sees every request, including 404s an
 **One small error handler instead of the defaults.** Spring Boot's default error JSON and the gateway's exceptions can
 carry internal details; `edge/UpstreamErrorHandler` writes fixed texts only.
 
-**No security on the gateway in this step.** The token passes through and order-service validates it. Adding Spring
-Security now without sign-in would only duplicate checks; the BFF steps add it with a purpose (session, CSRF).
+**Spring Security in both modes, deciding nothing about access.** It runs the sign-in, the session and CSRF; the
+rules about who may do what stay in order-service, which validates every token whichever way it came.
+
+**D1. Sign-in only with the `entra` profile.**
+- *Context:* not everyone trying the platform has an Entra tenant; everything up to here works with our own
+  auth-server alone.
+- *Decision:* `SPRING_PROFILES_ACTIVE=entra` switches the BFF sign-in on; without it the gateway only routes.
+- *Why:* the same convention as order-service's issuer profiles; nothing breaks without Entra.
+- *Trade-off:* two configurations to test (separate test classes). A BFF against our own auth-server would give the
+  no-Entra setup a sign-in too: possible later, not planned.
+
+**D2. One `/api/**` path for browsers (session) and API clients (bearer).**
+- *Context:* the gateway is the single entry point; browsers and non-browser clients (Postman, jobs, other services)
+  both call the API.
+- *Decision:* a bearer header sent by the client goes on unchanged; without one, the session's token is added; with
+  neither, the request goes on as it is and order-service answers 401.
+- *Why:* without Entra (D1) a client's own token is the only way through; every Postman collection keeps working via
+  :8081; it is the usual gateway pattern; order-service validates every token, so nothing is weakened.
+- *Trade-off:* two ways in at the edge, kept apart by D3. Stricter alternative (not built): separate paths
+  (`/bff/**` session only, `/api/**` bearer only) or separate gateways.
+
+**D3. CSRF for session requests only; a request's own bearer header wins.**
+- *Context:* the browser sends cookies by itself, so a request authenticated by the session can be forged from another
+  site. A bearer header is never added by the browser on its own, and a foreign page can't set it cross-site without
+  CORS approval.
+- *Decision:* either the request's own bearer header or the session, never both:
+
+  | The request has | The gateway | CSRF token needed |
+  |---|---|---|
+  | its own `Authorization` header (with or without a cookie) | passes that header on; the session isn't used | no |
+  | only the session cookie | adds the session's access token | yes, for POST/PUT/PATCH/DELETE |
+  | neither | GET: passes it on (order-service answers 401); POST/PUT/PATCH/DELETE: 403 | for state-changing requests |
+
+  For now the CSRF token is kept in the session; the cookie form a browser app reads comes with the BFF hardening.
+- *Why:* it protects exactly the requests that can be forged, and API clients don't need a browser mechanism.
+- *Trade-off:* it relies on the gateway **never enabling permissive CORS** (a rule for this project; a test for it
+  comes with the hardening).
+
+**D4. The client assertion names the certificate both ways; RSA key.**
+- *Context:* Microsoft's documents and reports from the field disagree on whether Entra reads `x5t` (SHA-1) or
+  `x5t#S256` (SHA-256) in the assertion header; Entra application credentials are RSA keys.
+- *Decision:* an RSA 3072 `gateway` certificate; the assertion is signed RS256 and its header carries both
+  thumbprints.
+- *Why:* it works with either reading. SHA-1 only *names* the certificate here; the signature is RS256.
+- *Trade-off:* one extra header field, dropped once a sign-in against Entra shows it isn't needed.
+
+**Tokens in the server session, not in a shared in-memory store.** Spring Boot's default keeps a user's tokens in a
+store keyed by the user's name, shared by all of that user's sessions and kept after a session ends;
+`WebSessionServerOAuth2AuthorizedClientRepository` ties them to one session.
+
+**User details from the ID token only.** Entra's UserInfo endpoint belongs to Microsoft Graph and needs a Graph token;
+the gateway's access token is for order-service, so UserInfo is switched off.
 
 ## Not here (yet)
 
-- **Sign-in at the gateway (BFF):** Entra confidential client with a certificate credential, tokens in the server
-  session, `TokenRelay`, refresh; then CSRF, cookie flags, session timeout, logout (next steps of phase 8).
-- **order-service logging `X-Request-Id`:** the id reaches order-service but isn't in its log line yet.
-- **HTTPS for the browser and mTLS to order-service:** decided in the BFF steps.
-- **Rate limiting, shared sessions (Redis):** optional later step.
+- **BFF hardening:** logout (ending the Entra session too), the CSRF token as a cookie for the Angular app, 401
+  instead of a redirect for API calls, cookie flags and session timeout, a test that CORS stays closed.
+- **The Angular app through the gateway:** orders-ui still signs in itself (MSAL) and calls order-service directly.
+- **mTLS to order-service:** the gateway will present its `gateway` certificate to order-service, so nothing can call
+  order-service around the gateway; it comes after the Angular app has moved to the gateway.
+- **HTTPS for the browser:** plain `http://localhost` for local development.
+- **Rate limiting, shared sessions (Redis):** optional.

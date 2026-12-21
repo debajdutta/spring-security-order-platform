@@ -93,6 +93,22 @@ class GatewayRoutingTests {
 	}
 
 	@Test
+	void withoutTheEntraProfileStateChangingCallsPassWithTheirOwnToken() {
+		// No sign-in, so no session to forge requests with: no CSRF token, no login form, no generated password
+		client.post().uri("/api/v1/orders").header("Authorization", "Bearer test-token")
+				.exchange().expectStatus().isOk();
+
+		assertThat(ORDER_SERVICE.last().method()).isEqualTo("POST");
+		assertThat(ORDER_SERVICE.last().header("Authorization")).isEqualTo("Bearer test-token");
+	}
+
+	@Test
+	void withoutTheEntraProfileThereIsNoSignIn() {
+		client.get().uri("/oauth2/authorization/entra").exchange().expectStatus().isNotFound();
+		client.get().uri("/login").exchange().expectStatus().isNotFound();
+	}
+
+	@Test
 	void onlyHealthIsExposedNotTheGatewayEndpoint() {
 		client.get().uri("/actuator/health").exchange().expectStatus().isOk();
 		// /actuator/gateway can list and change routes (CVE-2022-22947): must not exist
@@ -104,7 +120,7 @@ class GatewayRoutingTests {
 		client.get().uri("/api/v1/orders?customer=Jane").header("Authorization", "Bearer test-token")
 				.exchange().expectStatus().isOk();
 
-		assertThat(output).contains("GET /api/v1/orders -> 200").contains("route=orders").contains("request=");
+		assertThat(output).contains("GET /api/v1/orders -> 200").contains("route=orders user=- request=");
 		assertThat(output.getOut().lines().filter(line -> line.contains("GET /api/v1/orders ->")))
 				.noneMatch(line -> line.contains("Jane") || line.contains("customer=") || line.contains("test-token"));
 	}

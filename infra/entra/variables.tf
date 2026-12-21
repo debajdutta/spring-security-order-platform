@@ -19,3 +19,9 @@ variable "postman_redirect_uri" {
   type        = string
   default     = "https://oauth.pstmn.io/v1/callback"
 }
+
+variable "gateway_redirect_uri" {
+  description = "Where Entra sends the browser back after sign-in at the gateway (Spring Security's default callback path)."
+  type        = string
+  default     = "http://localhost:8081/login/oauth2/code/entra"
+}

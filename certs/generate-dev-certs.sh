@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Local development CA and one certificate per workload, for mutual TLS between order-service and
-# inventory-service. Everything goes to certs/dev/ (git-ignored); private keys get file mode 600.
+# Local development CA and one certificate per workload: for mutual TLS between order-service and
+# inventory-service, and the gateway's identity towards Microsoft Entra ID. Everything goes to certs/dev/ (git-ignored); private keys get file mode 600.
 #
 #   ./certs/generate-dev-certs.sh            create what is missing (existing files are kept)
 #   ./certs/generate-dev-certs.sh --force    delete certs/dev/ and create everything again (new CA)
 #
-# What it creates (EC P-256 keys, PEM files, no passwords):
+# What it creates (PEM files, no passwords; EC P-256 keys unless noted):
 #   ca.crt / ca.key                        "order-platform dev CA", valid 2 years. Signs the certificates below.
 #                                          Both services trust ONLY this CA for their mutual-TLS connection.
 #   inventory-service.crt / .key           server certificate (extendedKeyUsage serverAuth), valid 1 year,
@@ -15,6 +15,10 @@
 #                                          used by service meshes; inventory-service reads the CN)
 #   postman.crt / .key                     client certificate (clientAuth), CN=postman: for trying the API by hand
 #                                          (allowed by inventory-service's development config only)
+#   gateway.crt / .key                     client certificate (clientAuth), CN=gateway, valid 1 year, RSA 3072 key:
+#                                          the gateway signs its sign-in requests to Entra with this key instead of
+#                                          sending a client secret (infra/entra uploads gateway.crt; Entra app
+#                                          credentials are RSA keys)
 #
 # A development CA only: never use these files outside your machine. In production the certificates come from
 # the organisation's PKI or a service mesh, and are rotated automatically.
@@ -31,9 +35,14 @@ mkdir -p "$DIR"
 umask 077                                # new keys readable by you only
 command -v openssl >/dev/null || { echo "openssl not found"; exit 1; }
 
-# A private key, PKCS#8 PEM ("BEGIN PRIVATE KEY"); ecparam + pkcs8 work with OpenSSL and macOS LibreSSL alike.
+# A private key, PKCS#8 PEM ("BEGIN PRIVATE KEY"); these commands work with OpenSSL and macOS LibreSSL alike.
+# new_key <file> [rsa]: EC P-256 by default, RSA 3072 with "rsa".
 new_key() {
-  openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out "$1"
+  if [[ "${2:-}" == "rsa" ]]; then
+    openssl genrsa 3072 2>/dev/null | openssl pkcs8 -topk8 -nocrypt -out "$1"
+  else
+    openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out "$1"
+  fi
   chmod 600 "$1"
 }
 
@@ -54,11 +63,11 @@ EOF
   echo "Created the dev CA: $DIR/ca.crt"
 fi
 
-# issue <name> <extendedKeyUsage> <subjectAltName>
+# issue <name> <extendedKeyUsage> <subjectAltName> [rsa]
 issue() {
-  local name="$1" eku="$2" san="$3"
+  local name="$1" eku="$2" san="$3" keytype="${4:-}"
   [[ -f "$DIR/$name.crt" ]] && { echo "Exists, kept: $name.crt (use --force to recreate everything)"; return; }
-  new_key "$DIR/$name.key"
+  new_key "$DIR/$name.key" "$keytype"
   openssl req -new -sha256 -key "$DIR/$name.key" -subj "/CN=$name" -out "$DIR/$name.csr"
   openssl x509 -req -sha256 -days "$LEAF_DAYS" -in "$DIR/$name.csr" \
     -CA "$DIR/ca.crt" -CAkey "$DIR/ca.key" -CAcreateserial -CAserial "$DIR/ca.srl" \
@@ -78,11 +87,12 @@ EOF
 issue inventory-service serverAuth "DNS:localhost, DNS:inventory-service, IP:127.0.0.1"
 issue order-service     clientAuth "URI:spiffe://order-platform.local/order-service"
 issue postman           clientAuth "URI:spiffe://order-platform.local/postman"
+issue gateway           clientAuth "URI:spiffe://order-platform.local/gateway" rsa
 chmod 644 "$DIR"/*.crt
 
 echo
 echo "Certificates in $DIR:"
-for name in inventory-service order-service postman; do
+for name in inventory-service order-service postman gateway; do
   openssl verify -CAfile "$DIR/ca.crt" "$DIR/$name.crt" >/dev/null \
     || { echo "  $name.crt does NOT verify against ca.crt"; exit 1; }
   printf '  %-22s %s, expires %s\n' "$name.crt" \

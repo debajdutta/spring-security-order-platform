@@ -42,6 +42,40 @@ class AccessLogTest {
     }
 
     @Test
+    void requestIdFromTheGatewayIsLogged(CapturedOutput output) throws Exception {
+        mvc.perform(get("/api/v1/orders").with(paigeViaPostman())
+                .header("X-Request-Id", "4f1c2a9e-0b6d-4c7e-9a51-2d3e8f6b7c10"));
+
+        assertThat(output).contains("user=paige").contains("request=4f1c2a9e-0b6d-4c7e-9a51-2d3e8f6b7c10");
+    }
+
+    @Test
+    void callWithoutRequestIdLogsDash(CapturedOutput output) throws Exception {
+        mvc.perform(get("/api/v1/orders").with(paigeViaPostman()));
+
+        assertThat(output).contains("GET /api/v1/orders -> 200").contains("request=-");
+    }
+
+    @Test
+    void forgedRequestIdCannotStartANewLogLine(CapturedOutput output) throws Exception {
+        // A direct caller (not through the gateway) can send any value; U+2028 (line separator) passes the request
+        // firewall and starts a new line in some log viewers
+        mvc.perform(get("/api/v1/orders").with(paigeViaPostman()).header("X-Request-Id", "x\u2028FORGED-LINE"));
+
+        assertThat(output).contains("request=x_FORGED-LINE").doesNotContain("\u2028");
+    }
+
+    @Test
+    void requestIdRefusedByTheFirewallIsLoggedAsRejected(CapturedOutput output) throws Exception {
+        // Control characters: the firewall refuses the value when it is read, after the answer was sent
+        mvc.perform(get("/api/v1/orders").with(paigeViaPostman()).header("X-Request-Id", "x\nFORGED-LINE"))
+                .andExpect(status().isOk());
+
+        assertThat(output.getAll().lines()).noneMatch(line -> line.startsWith("FORGED-LINE"));
+        assertThat(output).contains("user=paige").contains("request=(rejected)");
+    }
+
+    @Test
     void deniedRequestIsLoggedWith403(CapturedOutput output) throws Exception {
         mvc.perform(post("/api/v1/orders").with(paigeViaPostman()));
 
