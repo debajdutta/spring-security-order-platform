@@ -37,10 +37,16 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 > Not yet: order-service still authenticates to the auth-server with a client secret, and its tokens aren't bound to
 > its certificate; see the side track "No more client secrets" in the Roadmap.
 
+> **Phase 8 in progress (this branch):** the front door (north-south). Step 8.1: a [`gateway`](gateway/) (Spring
+> Cloud Gateway, WebFlux, :8081) in front of order-service: `/api/**` routed unchanged (order-service still checks
+> every token), everything else 404, timeouts, Problem Details for 503/504 without internal details, a generated
+> `X-Request-Id`, client `X-Forwarded-*` headers removed, an access log. Next: sign-in at the gateway (BFF).
+
 ## Services
 
 | Service | Port | What it does | README |
 |---|---|---|---|
+| **gateway** | 8081 | Single entry point: routes `/api/**` to order-service; timeouts, safe errors, request id, access log. Phase 8 (next: sign-in as BFF) | [gateway/README.md](gateway/README.md) |
 | **order-service** | 8080 | Orders REST API: CRUD, status lifecycle, search, versioning; role and ownership rules | [order-service/README.md](order-service/README.md) |
 | **inventory-service** | 8082 (HTTPS) | Stock levels; called by order-service with order-service's own token (Client Credentials), over mutual TLS. Phase 7 | [inventory-service/README.md](inventory-service/README.md) |
 | **auth-server** | 9000 | OAuth2 / OIDC authorization server (Spring Authorization Server): sign-in, JWT access tokens, public keys | [auth-server/README.md](auth-server/README.md) |
@@ -93,6 +99,16 @@ user ──Bearer (aud order-service)──▶ order-service (:8080) ──1. cl
 inventory-service checks three things, in order: the **certificate** in the TLS handshake (one of our workloads?), the
 **workload name** against its allow-list (allowed here?), then the **token** (what may it do?).
 
+In phase 8 a gateway becomes the single entry point for browsers and API clients (north-south); east-west calls
+don't go through it:
+
+```
+browser / Postman ──▶ gateway (:8081) ──/api/**, request unchanged + X-Request-Id──▶ order-service (:8080) ──▶ inventory-service (:8082)
+                         └── other paths: 404 (no route to inventory-service or the auth-server)
+```
+Next in phase 8 the gateway signs the user in (backend-for-frontend): tokens stay in its session, the browser gets
+only a cookie.
+
 In phase 5 order-service also keeps **region grants** (which regions a caller may see) in its database. They are
 permissions keyed by the caller's name from the token, not users: no passwords, no profiles.
 
@@ -119,9 +135,13 @@ cp .env.example .env.local      # then edit DB_USERNAME / DB_PASSWORD
 cd inventory-service
 cp .env.example .env.local      # then edit INVENTORY_DB_PASSWORD
 ./start.sh                      # without it, creating an order answers 503 (reading orders still works)
+
+# 4. gateway (http://localhost:8081), in a fourth terminal: the same API through the front door
+cd gateway
+./start.sh
 ```
 
-Postman: import the files in [`order-service/postman/`](order-service/postman/) (the API, with a token per user), [`auth-server/postman/`](auth-server/postman/) (tokens, UserInfo, client credentials) and [`inventory-service/postman/`](inventory-service/postman/) (order-service's own token and what it may do; needs a client certificate in Postman's settings, see the inventory-service README). Demo users: `paige`, `penn`, `ada`, `noah`, password `password`.
+Postman: import the files in [`order-service/postman/`](order-service/postman/) (the API, with a token per user; environment "order-service via gateway (local)" sends the same requests through the gateway on :8081), [`auth-server/postman/`](auth-server/postman/) (tokens, UserInfo, client credentials) and [`inventory-service/postman/`](inventory-service/postman/) (order-service's own token and what it may do; needs a client certificate in Postman's settings, see the inventory-service README). Demo users: `paige`, `penn`, `ada`, `noah`, password `password`.
 
 ## Repository layout
 
@@ -130,6 +150,7 @@ spring-security-order-platform/
 ├── README.md          this file: platform overview, phases, tags, roadmap
 ├── order-service/     orders API (Maven project, Postman collection, start.sh)
 ├── auth-server/       authorization server (Maven project)
+├── gateway/           single entry point: Spring Cloud Gateway (WebFlux) in front of order-service (Maven project, phase 8)
 ├── inventory-service/ stock levels, called by order-service with its own token (Maven project, phase 7)
 ├── certs/             generate-dev-certs.sh: local CA + one certificate per workload for mutual TLS (output in certs/dev/, git-ignored)
 ├── orders-ui/         browser client (Angular SPA, side track); its own Terraform in orders-ui/infra/entra-spa
@@ -197,6 +218,7 @@ and the auth-server in `auth-server/`.
 | `phase7-step1` | Service-to-service with Client Credentials: new `inventory-service` (:8082, resource server: `aud` must be `inventory-service`, `GET /stock` needs `inventory.read`, `PUT /stock` needs `inventory.write` + ADMIN); auth-server client `order-service` (`inventory.read` only); order-service checks stock before creating an order with its own cached token (`OAuth2ClientHttpRequestInterceptor`, `AuthorizedClientServiceOAuth2AuthorizedClientManager`, timeouts): 409 out of stock, 503 + Retry-After when inventory or the auth-server is down, no order without a check | Create an order (201), order a sold-out product (409), stop inventory-service (503); Postman: order-service's token → 200 / `PUT` 403, an orders token → 401 | [step 7.1](https://github.com/debajdutta/spring-security-order-platform/compare/v0.6.0-phase6...phase7-step1) |
 | `phase7-step2` | Mutual TLS between order-service and inventory-service: a local development CA and one certificate per workload (`certs/generate-dev-certs.sh`, keys git-ignored); inventory-service on HTTPS with `server.ssl.client-auth=need` (PEM SSL bundle, reloaded on update) and a workload allow-list from the certificate's CN (403 otherwise, `workload=` in the access log); order-service presents its certificate and trusts only the platform CA (503 + WARN when TLS fails); tests over real HTTPS with really signed tokens, certificates created in memory | Order as Penn (201), inventory log `workload=order-service client=order-service`; curl without a certificate → handshake refused; Postman with the `postman` certificate → 200 | [step 7.2](https://github.com/debajdutta/spring-security-order-platform/compare/phase7-step1...phase7-step2) |
 | `v0.7.0-phase7` | Phase 7 complete: order-service calls inventory-service as itself (Client Credentials, audience, least privilege, cached token, fail closed with 409/503) over mutual TLS (dev CA, workload allow-list); comments without step references, log review (stock-check log lines tested, root cause and TLS reason logged). **The version to check out to try phase 7** | Everything above, in one version | [all of phase 7](https://github.com/debajdutta/spring-security-order-platform/compare/v0.6.0-phase6...v0.7.0-phase7) |
+| `phase8-step1` | Gateway skeleton: new `gateway` (Spring Cloud Gateway 5.1, WebFlux, :8081) routing `/api/**` to order-service unchanged (token passed through, order-service still validates); other paths 404 Problem Details; connect 2 s / response 10 s timeouts → 503 (+ `Retry-After`) / 504 Problem Details with fixed texts; generated `X-Request-Id` (client value replaced); client `X-Forwarded-*` / `Forwarded` removed (no trusted proxies); only health exposed, `/actuator/gateway` off; access log; Postman environment for :8081 | The order-service collection through :8081 gives the same answers plus `X-Request-Id`; order-service stopped → 503 without host or port | [step 8.1](https://github.com/debajdutta/spring-security-order-platform/compare/v0.7.0-phase7...phase8-step1) |
 | `side-angular-spa` | Side track (merged): `orders-ui`, an Angular 21 browser client. Sign in with Entra (MSAL, PKCE, redirect bridge), guard + token only to `/api/v1/*`, same rules seen by users (Penn / Paige / Noah), security review, 116 tests. order-service unchanged | [orders-ui/README.md](orders-ui/README.md) quick start | [side track](https://github.com/debajdutta/spring-security-order-platform/compare/v0.5.0-phase5...side-angular-spa) |
 
 Notes for older tags:
@@ -254,8 +276,9 @@ Notes for older tags:
     (`cnf.x5t#S256`): the token only works over a connection made with the certificate it was issued for, so a stolen
     token is useless without the private key (sender-constrained tokens, required by the FAPI 2.0 security profile).
     Compared with DPoP (RFC 9449), the other way to bind tokens.
-- [ ] **Phase 8: the front door (north-south)**: Spring Cloud Gateway (WebFlux) as a backend-for-frontend
-  - [ ] Gateway routes and access log; sign-in at the gateway (tokens stay on the server, the browser gets a cookie); CSRF, cookies, logout; optional Redis sessions and rate limiting
+- [ ] **Phase 8: the front door (north-south)** *(in progress)*: Spring Cloud Gateway (WebFlux) as a backend-for-frontend
+  - [x] Step 8.1: gateway routes, timeouts, safe errors, request id, access log
+  - [ ] sign-in at the gateway (tokens stay on the server, the browser gets a cookie); CSRF, cookies, logout; optional Redis sessions and rate limiting
   - [ ] orders-ui switched to the gateway (MSAL removed: no token in the browser)
 - [ ] **Phase 9: OpenAPI and containers**: generated API documentation (secured), a Dockerfile per service and docker-compose for the whole platform
 - Later, not planned in detail yet: database migrations with Flyway (replace `ddl-auto=update`), a CI pipeline, token exchange (on behalf of the user), securing messaging with Kafka
