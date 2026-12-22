@@ -13,12 +13,14 @@ import org.springframework.security.web.server.WebFilterExchange;
 import org.springframework.security.web.server.authentication.RedirectServerAuthenticationSuccessHandler;
 import org.springframework.security.web.server.authentication.ServerAuthenticationFailureHandler;
 import org.springframework.security.web.server.authentication.ServerAuthenticationSuccessHandler;
+import org.springframework.security.web.server.authentication.logout.ServerLogoutHandler;
 import org.springframework.web.server.WebSession;
 import reactor.core.publisher.Mono;
 
 /**
- * What happens after Entra sends the browser back. Logged: who signed in (the user's object ID, an identifier, no
- * name or e-mail) or the OAuth error code; never the code, the tokens or the ID token's other claims.
+ * What happens after Entra sends the browser back, and at logout. Logged: who signed in or out (the user's object
+ * ID, an identifier, no name or e-mail) or the OAuth error code; never the code, the tokens or the ID token's other
+ * claims.
  */
 final class SignInHandlers {
 
@@ -44,6 +46,19 @@ final class SignInHandlers {
 			return exchange.getExchange().getSession()
 					.flatMap(WebSession::changeSessionId)
 					.then(redirect.onAuthenticationSuccess(exchange, authentication));
+		}
+	}
+
+	/** One line per logout, before the session is gone. */
+	static final class SignedOut implements ServerLogoutHandler {
+
+		@Override
+		public Mono<Void> logout(WebFilterExchange exchange, Authentication authentication) {
+			if (authentication instanceof OAuth2AuthenticationToken token) {
+				log.info("Signed out: user={}:{}", token.getAuthorizedClientRegistrationId(),
+						LogSafe.value(token.getName()));
+			}
+			return Mono.empty();
 		}
 	}
 

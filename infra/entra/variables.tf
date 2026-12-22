@@ -25,3 +25,9 @@ variable "gateway_redirect_uri" {
   type        = string
   default     = "http://localhost:8081/login/oauth2/code/entra"
 }
+
+variable "gateway_post_logout_redirect_uri" {
+  description = "Where Entra sends the browser after logout at the gateway (OIDC RP-Initiated Logout)."
+  type        = string
+  default     = "http://localhost:8081/signed-out"
+}

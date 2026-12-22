@@ -46,7 +46,8 @@ enterprise applications (`feature_tags { enterprise = true }`) so they show in t
 - `ssop-postman`: `Orders.Read`, `Orders.Write`, and Microsoft Graph `openid`, `profile`, `offline_access`; sign-in callback `https://oauth.pstmn.io/v1/callback`
 - `ssop-order-batch`: `Orders.Reader` as an application permission; one client secret
 - `ssop-gateway`: `Orders.Read`, `Orders.Write`, and Microsoft Graph `openid`, `profile`, `offline_access`; sign-in callback
-  `http://localhost:8081/login/oauth2/code/entra` (platform *Web*); its credential is the certificate
+  `http://localhost:8081/login/oauth2/code/entra` and the page after logout `http://localhost:8081/signed-out` (platform *Web*;
+  Entra only sends the browser back to registered addresses); its credential is the certificate
   `certs/dev/gateway.crt` (public part only: the private key never leaves your machine)
 
 **4 test users** (passwords are generated, see below)
@@ -123,7 +124,7 @@ Without `certs/dev/gateway.crt` the gateway's app registration is created withou
 | Postman's sign-in | App registrations → `ssop-postman` → Authentication | Mobile and desktop applications: `https://oauth.pstmn.io/v1/callback` |
 | Postman's consent | … → API permissions | `Orders.Read`, `Orders.Write`, `openid`, `profile`, `offline_access`, each *Granted for <tenant>* |
 | Batch permission | App registrations → `ssop-order-batch` → API permissions | `Orders.Reader`, type **Application**, *Granted* |
-| Gateway's sign-in | App registrations → `ssop-gateway` → Authentication | Web: `http://localhost:8081/login/oauth2/code/entra`; implicit grant off |
+| Gateway's sign-in | App registrations → `ssop-gateway` → Authentication | Web: `http://localhost:8081/login/oauth2/code/entra` and `http://localhost:8081/signed-out`; implicit grant off |
 | Gateway's credential | … → Certificates & secrets | **Certificates (1)**: thumbprint = `openssl x509 -in certs/dev/gateway.crt -noout -fingerprint -sha1`; **Client secrets (0)** |
 | Gateway's consent | … → API permissions | `Orders.Read`, `Orders.Write`, `openid`, `profile`, `offline_access`, each *Granted for <tenant>* |
 | Who has which role | Enterprise applications → `ssop-order-service-api` → Users and groups | paige Reader, penn Writer, ada Admin, and the batch app with Reader; noah absent |
@@ -153,6 +154,7 @@ Deleted app registrations stay in the tenant's recycle bin for 30 days (App regi
 | Error creating the identifier URI on the first apply | Known Entra timing issue; run `terraform apply` again. |
 | Apply rejects the gateway certificate's dates | Set `end_date` in `azuread_application_certificate.gateway` (`gateway.tf`) to the certificate's expiry: `openssl x509 -in ../../certs/dev/gateway.crt -noout -enddate`. |
 | Gateway sign-in fails with `AADSTS700027` (client assertion) | Entra doesn't know the key that signed it: the uploaded certificate differs from `certs/dev/gateway.crt` (regenerated with `--force`?). Run `terraform apply` again, restart the gateway. |
+| Logout ends at Entra with an error about the post-logout address | `gateway_post_logout_redirect_uri` doesn't match where the gateway runs; set the variable and apply again. |
 | Gateway sign-in fails with `AADSTS50011` (redirect URI) | The gateway runs on another port or host than `gateway_redirect_uri`; set the variable to match. |
 | Postman: browser returns at once, Console shows `invalid_resource` (AADSTS500011) | The API has no Application ID URI (App registrations → API → Expose an API shows "Add"). `terraform plan` will show the identifier URI to be created; apply it. The configuration prevents it being removed again (`ignore_changes = [identifier_uris]` on the API application). |
 | "does not exist" / 404 right after creation | Entra replication delay; wait a minute and `terraform apply` again. |

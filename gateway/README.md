@@ -85,9 +85,25 @@ requests, base URL `http://localhost:8081`. Every answer is the same as on :8080
    fixation) and redirects to `/api/v1/me`. Access and refresh token stay in the server session.
 5. API calls with the session cookie get the access token added; shortly before it expires the gateway renews it
    with the refresh token (again with a client assertion). If renewing fails: 401 "Sign-in expired".
+6. **Logout:** `POST /logout` with the CSRF token. The gateway invalidates the whole session (the tokens with it),
+   clears the CSRF cookie, then redirects to Entra's `end_session_endpoint` (OIDC RP-Initiated Logout) with
+   `id_token_hint` and `post_logout_redirect_uri=http://localhost:8081/signed-out`; Entra ends its own session (the
+   next sign-in asks for the password again) and sends the browser to the gateway's fixed "Signed out" page.
 
-**Run with sign-in.** Prerequisites: the Entra setup from [`../infra/entra`](../infra/entra/README.md), and
-order-service started with the profile `entra` (it must accept Entra tokens).
+**The contract with a browser app** (same origin, no CORS):
+
+| What | How |
+|---|---|
+| Sign in | navigate (not XHR) to `/oauth2/authorization/entra` |
+| Am I signed in? | call the API; 401 = no session (the gateway never redirects API calls to a sign-in page) |
+| Session cookie | `SESSION`: HttpOnly, `SameSite=Lax`, Path `/`; Secure with `COOKIE_SECURE=true` (behind HTTPS) |
+| CSRF | read the cookie `XSRF-TOKEN` (not HttpOnly, `SameSite=Strict`), send its value as header `X-XSRF-TOKEN` on POST/PUT/PATCH/DELETE: Angular's `HttpClient` does this by itself for same-origin requests |
+| Log out | a form `POST /logout` with the CSRF token (a form, so the browser follows the redirects to Entra and back) |
+| Session lifetime | ends after 30 minutes without requests, and 8 hours after sign-in in any case |
+
+**Run with sign-in.** Prerequisites: the Entra setup from [`../infra/entra`](../infra/entra/README.md),
+order-service started with the profile `entra` (it must accept Entra tokens), and inventory-service running (new
+orders are checked against its stock; without it, creating an order answers 503 "Stock check unavailable").
 ```bash
 ../certs/generate-dev-certs.sh                 # adds certs/dev/gateway.crt + .key (RSA); existing files are kept
 cd ../infra/entra && terraform plan -out entra.tfplan && terraform apply entra.tfplan && cd -   # uploads gateway.crt
@@ -110,6 +126,8 @@ Started GatewayApplication in ... seconds
 | Open `http://localhost:8081/api/v1/orders` | Penn's orders; order-service's access line shows `issuer=entra user=entra:<penn's oid>` and the same `request=` id as the gateway's line |
 | Postman, environment "order-service via gateway (local)", any request | unchanged: the request's own token is used |
 | `curl -i -X POST http://localhost:8081/api/v1/orders -b 'SESSION=<value from the browser>'` | `403`: a session request without a CSRF token |
+| Developer tools → Cookies after `/api/v1/orders` | also `XSRF-TOKEN` (not HttpOnly, SameSite Strict) |
+| Logout: open `http://localhost:8081/api/v1/me`, then in the developer tools' console (it submits a form, as a browser app would) `const f = document.createElement('form'); f.method = 'post'; f.action = '/logout'; const i = document.createElement('input'); i.type = 'hidden'; i.name = '_csrf'; i.value = document.cookie.match(/XSRF-TOKEN=([^;]+)/)[1]; f.append(i); document.body.append(f); f.submit();` | Entra's "signing out" page, then the gateway's "Signed out" page; gateway log `Signed out: user=entra:<oid>`; `SESSION` and `XSRF-TOKEN` gone; `/api/v1/me` → 401; signing in again asks for the password |
 | Restart the gateway, reload `/api/v1/orders` | `401` from order-service: sessions live in the gateway's memory (shared sessions are optional) |
 
 ## Logging
@@ -125,6 +143,8 @@ INFO  ... Signing in to Entra with certificate CN=gateway (x5t#S256=...), valid 
 INFO  ... Signed in: user=entra:a48466a0-... client=entra
 WARN  ... Sign-in failed: invalid_nonce
 INFO  ... Access token refreshed: client=entra
+INFO  ... Signed out: user=entra:a48466a0-...
+INFO  ... Session ended: older than PT8H user=entra:a48466a0-...
 WARN  ... Token refresh failed: invalid_grant path=/api/v1/orders request=... -> 401
 ```
 - **Identifiers, not data:** method, path (never the query string: it is input, e.g. `?customer=...`), status,
@@ -144,6 +164,13 @@ WARN  ... Token refresh failed: invalid_grant path=/api/v1/orders request=... ->
   log has path, status, route and request id, never the query string or the token.
 - `UpstreamDownTests`: order-service down → 503 + `Retry-After`, body without host, port or exception text; WARN line.
 - `UpstreamTimeoutTests`: order-service too slow → 504 Problem Details; WARN line.
+- `BffHardeningTests` (profile `entra`): CSRF cookie readable by the app (not HttpOnly, Strict, path `/`); session POST
+  with matching `X-XSRF-TOKEN` → forwarded, wrong header → 403; logout without the CSRF token → 403 and still signed
+  in; logout → 302 to Entra's end-session endpoint with `id_token_hint` and the post-logout URI, `SESSION` and
+  `XSRF-TOKEN` cleared, old cookie gets no token, log line; `/signed-out` served by the gateway; `SESSION` HttpOnly +
+  Lax; idle timeout 30 min; no redirect for API calls without a session; no `Access-Control-Allow-*` for a preflight
+  or a cross-origin GET.
+- `SessionLifetimeTests`: absolute lifetime (2 s in the test) → the session ends however active, log line.
 - `SignInFlowTests` (profile `entra`; a JDK HTTP server plays Entra, `StubEntra`, with a test certificate made in
   memory): the authorization request carries `state`, `nonce` and PKCE (`S256`); the code exchange sends a client
   assertion verified against the gateway's certificate (RS256, `x5t` and `x5t#S256`, `iss`=`sub`=client ID,
@@ -204,10 +231,15 @@ rules about who may do what stay in order-service, which validates every token w
   | only the session cookie | adds the session's access token | yes, for POST/PUT/PATCH/DELETE |
   | neither | GET: passes it on (order-service answers 401); POST/PUT/PATCH/DELETE: 403 | for state-changing requests |
 
-  For now the CSRF token is kept in the session; the cookie form a browser app reads comes with the BFF hardening.
+  The token is the cookie `XSRF-TOKEN`, sent back as `X-XSRF-TOKEN` (Angular's convention). It is the **plain**
+  token (`ServerCsrfTokenRequestAttributeHandler`), not Spring's default XOR-masked one: masking (a new value in
+  every answer) protects tokens written into compressed HTML pages against BREACH; this token is never in a response
+  body, only in a cookie and a request header, and Angular sends back exactly the cookie's value.
 - *Why:* it protects exactly the requests that can be forged, and API clients don't need a browser mechanism.
-- *Trade-off:* it relies on the gateway **never enabling permissive CORS** (a rule for this project; a test for it
-  comes with the hardening).
+- *Trade-off:* it relies on the gateway **never enabling CORS**: no `CorsConfigurationSource`, no
+  `spring.cloud.gateway.server.webflux.globalcors`. With a permissive CORS setup a foreign page could send its own
+  headers and read the answers. `BffHardeningTests` checks that neither a preflight nor a cross-origin GET gets an
+  `Access-Control-Allow-Origin`.
 
 **D4. The client assertion names the certificate both ways; RSA key.**
 - *Context:* Microsoft's documents and reports from the field disagree on whether Entra reads `x5t` (SHA-1) or
@@ -221,13 +253,30 @@ rules about who may do what stay in order-service, which validates every token w
 store keyed by the user's name, shared by all of that user's sessions and kept after a session ends;
 `WebSessionServerOAuth2AuthorizedClientRepository` ties them to one session.
 
+**Logout ends the session, not just the sign-in.** Spring Security's reactive logout only clears the security
+context by default; the WebSession (and our tokens in it) would survive. `WebSessionServerLogoutHandler` invalidates
+it. Then the Entra session ends too (RP-Initiated Logout); otherwise the next sign-in would pass without a password.
+
+**Session lifetime: idle 30 minutes, absolute 8 hours** (OWASP). Spring Boot only offers the idle timeout
+(`server.reactive.session.timeout`); `SessionLifetimeFilter` ends a session 8 hours after it started however active
+it is (`app.bff.session.absolute-timeout`), so a stolen cookie stops working within a known time.
+
+**Session cookie `SameSite=Lax`, not Strict:** Entra's redirect back after sign-in is a cross-site navigation; a
+Strict cookie wouldn't be sent with it and the sign-in's `state` would be lost. CSRF is covered by the token. The
+**Secure** flag is off for local `http://localhost` (browsers treat Secure cookies on localhost inconsistently;
+Safari has not always sent them) and switched on with `COOKIE_SECURE=true` behind HTTPS; the `__Host-` cookie
+prefix (Secure, no Domain, Path `/`) needs HTTPS too.
+
 **User details from the ID token only.** Entra's UserInfo endpoint belongs to Microsoft Graph and needs a Graph token;
 the gateway's access token is for order-service, so UserInfo is switched off.
 
 ## Not here (yet)
 
-- **BFF hardening:** logout (ending the Entra session too), the CSRF token as a cookie for the Angular app, 401
-  instead of a redirect for API calls, cookie flags and session timeout, a test that CORS stays closed.
+- **Back-channel logout** (OIDC Back-Channel Logout 1.0: the identity provider tells the gateway when a session ends
+  elsewhere): Spring Security supports it, Entra offers front-channel logout only.
+- **Revoking the refresh token at logout** (RFC 7009): Entra has no revocation endpoint for it; the session's tokens
+  are dropped with the session, and Entra's session ends.
+- **Fetch Metadata check** (`Sec-Fetch-Site: cross-site` → refuse): a cheap second CSRF layer, not built.
 - **The Angular app through the gateway:** orders-ui still signs in itself (MSAL) and calls order-service directly.
 - **mTLS to order-service:** the gateway will present its `gateway` certificate to order-service, so nothing can call
   order-service around the gateway; it comes after the Angular app has moved to the gateway.

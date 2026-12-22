@@ -5,7 +5,8 @@
 # certificate; the key stays in certs/dev/ on your machine.
 #
 # Portal: App registrations → <prefix>-gateway
-#   - Authentication:          platform "Web", redirect URI http://localhost:8081/login/oauth2/code/entra
+#   - Authentication:          platform "Web", redirect URIs http://localhost:8081/login/oauth2/code/entra and
+#                              http://localhost:8081/signed-out (after logout)
 #   - Certificates & secrets:  one certificate (gateway.crt), no client secret
 #   - API permissions:         order-service-api Orders.Read, Orders.Write (delegated); Microsoft Graph openid,
 #                              profile, offline_access (delegated), all "Granted for <tenant>" (admin consent below)
@@ -24,7 +25,9 @@ resource "azuread_application" "gateway" {
   owners           = [data.azuread_client_config.current.object_id]
 
   web {
-    redirect_uris = [var.gateway_redirect_uri]
+    # The sign-in callback, and where Entra may send the browser after logout (post_logout_redirect_uri must be
+    # registered; Entra refuses other addresses)
+    redirect_uris = [var.gateway_redirect_uri, var.gateway_post_logout_redirect_uri]
     implicit_grant {
       access_token_issuance_enabled = false # no tokens from the authorize endpoint (implicit flow): code flow only
       id_token_issuance_enabled     = false

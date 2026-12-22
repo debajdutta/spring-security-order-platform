@@ -44,7 +44,9 @@ Every step is a git tag, so you can check out any point and see exactly what cha
 > profile `entra`): the browser signs in with Microsoft Entra ID at the gateway, which authenticates to Entra with a
 > **certificate** (`private_key_jwt`, no client secret) and PKCE, keeps the tokens in its server session and adds the
 > access token to API calls; a client's own bearer token still goes on unchanged; CSRF for session requests.
-> order-service logs the gateway's request id. Next: BFF hardening (logout, CSRF cookie, cookie flags).
+> order-service logs the gateway's request id. Step 8.3: BFF hardening: logout that ends the Entra session too
+> (RP-Initiated Logout), the CSRF token as an `XSRF-TOKEN` cookie for the browser app, cookie attributes, idle and
+> absolute session timeout, no CORS (tested). Next: orders-ui through the gateway.
 
 ## Services
 
@@ -226,6 +228,7 @@ and the auth-server in `auth-server/`.
 | `v0.7.0-phase7` | Phase 7 complete: order-service calls inventory-service as itself (Client Credentials, audience, least privilege, cached token, fail closed with 409/503) over mutual TLS (dev CA, workload allow-list); comments without step references, log review (stock-check log lines tested, root cause and TLS reason logged). **The version to check out to try phase 7** | Everything above, in one version | [all of phase 7](https://github.com/debajdutta/spring-security-order-platform/compare/v0.6.0-phase6...v0.7.0-phase7) |
 | `phase8-step1` | Gateway skeleton: new `gateway` (Spring Cloud Gateway 5.1, WebFlux, :8081) routing `/api/**` to order-service unchanged (token passed through, order-service still validates); other paths 404 Problem Details; connect 2 s / response 10 s timeouts → 503 (+ `Retry-After`) / 504 Problem Details with fixed texts; generated `X-Request-Id` (client value replaced); client `X-Forwarded-*` / `Forwarded` removed (no trusted proxies); only health exposed, `/actuator/gateway` off; access log; Postman environment for :8081 | The order-service collection through :8081 gives the same answers plus `X-Request-Id`; order-service stopped → 503 without host or port | [step 8.1](https://github.com/debajdutta/spring-security-order-platform/compare/v0.7.0-phase7...phase8-step1) |
 | `phase8-step2` | Sign-in at the gateway (BFF, profile `entra`; without it the gateway only routes): Entra confidential client `ssop-gateway` (Terraform) with a **certificate** credential, no secret: `private_key_jwt` client assertion (RFC 7523) signed with the RSA `gateway` key from `certs/generate-dev-certs.sh` (header `x5t` + `x5t#S256`) for the code exchange and refresh; PKCE also for this confidential client; tokens in the server session (`WebSessionServerOAuth2AuthorizedClientRepository`), new session ID after sign-in, UserInfo off; `SessionTokenRelay` adds the session's token only when the request has no `Authorization` header (a client's own bearer token goes on unchanged); CSRF for state-changing session requests only; failed sign-in or refresh → 401 Problem Details; `user=` in the gateway's access log; order-service logs `request=<X-Request-Id>` | Browser sign-in at :8081 → `/api/v1/me` with only a cookie, no token in the browser; Postman bearer calls unchanged through :8081; POST with only the cookie → 403 | [step 8.2](https://github.com/debajdutta/spring-security-order-platform/compare/phase8-step1...phase8-step2) |
+| `phase8-step3` | BFF hardening: `POST /logout` (CSRF-protected) invalidates the whole session (tokens included: Spring's reactive default only clears the security context) and redirects to Entra's end-session endpoint (OIDC RP-Initiated Logout, `id_token_hint`, post-logout page `/signed-out`, registered in Terraform); CSRF token as cookie `XSRF-TOKEN` (readable, SameSite Strict) + header `X-XSRF-TOKEN`, plain token (never in a body, so no BREACH masking needed); `SESSION` HttpOnly + SameSite Lax, Secure via `COOKIE_SECURE`; idle timeout 30 min, absolute 8 h (`SessionLifetimeFilter`); no redirect for API calls; no CORS, tested | Logout → Entra's sign-out → "Signed out"; next sign-in asks for the password; old cookie worthless; wrong or missing CSRF header → 403 | [step 8.3](https://github.com/debajdutta/spring-security-order-platform/compare/phase8-step2...phase8-step3) |
 | `side-angular-spa` | Side track (merged): `orders-ui`, an Angular 21 browser client. Sign in with Entra (MSAL, PKCE, redirect bridge), guard + token only to `/api/v1/*`, same rules seen by users (Penn / Paige / Noah), security review, 116 tests. order-service unchanged | [orders-ui/README.md](orders-ui/README.md) quick start | [side track](https://github.com/debajdutta/spring-security-order-platform/compare/v0.5.0-phase5...side-angular-spa) |
 
 Notes for older tags:
@@ -286,7 +289,8 @@ Notes for older tags:
 - [ ] **Phase 8: the front door (north-south)** *(in progress)*: Spring Cloud Gateway (WebFlux) as a backend-for-frontend
   - [x] Step 8.1: gateway routes, timeouts, safe errors, request id, access log
   - [x] Step 8.2: sign-in at the gateway (tokens stay on the server, the browser gets a cookie), certificate credential at Entra
-  - [ ] BFF hardening: logout, CSRF cookie, cookie flags, session timeout; optional Redis sessions and rate limiting
+  - [x] Step 8.3: BFF hardening: logout (Entra too), CSRF cookie, cookie attributes, session timeouts, no CORS
+  - [ ] optional: Redis sessions and rate limiting
   - [ ] orders-ui switched to the gateway (MSAL removed: no token in the browser)
   - [ ] mTLS gateway → order-service (nothing can call order-service around the gateway)
 - [ ] **Phase 9: OpenAPI and containers**: generated API documentation (secured), a Dockerfile per service and docker-compose for the whole platform
